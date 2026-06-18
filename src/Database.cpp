@@ -56,6 +56,7 @@ std::vector<NoteData> Database::loadNotes()
         NoteData n;
 
         n.id=q.value("id").toInt();
+        n.title=q.value("title").toString();
         n.text=q.value("text").toString();
         n.x=q.value("x").toInt();
         n.y=q.value("y").toInt();
@@ -89,10 +90,11 @@ void Database::saveNote(const NoteData& n)
 
     q.prepare(
         "UPDATE notes SET "
-        "text=?,x=?,y=?,w=?,h=?,color=? "
+        "title=?,text=?,x=?,y=?,w=?,h=?,color=? "
         "WHERE id=?"
     );
 
+    q.addBindValue(n.title);
     q.addBindValue(n.text);
     q.addBindValue(n.x);
     q.addBindValue(n.y);

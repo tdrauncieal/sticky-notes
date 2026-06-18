@@ -14,6 +14,7 @@
 #include <QContextMenuEvent>
 #include <QLabel>
 #include <QResizeEvent>
+#include <QLineEdit>
 
 NoteWidget::NoteWidget(int id)
     : m_id(id)
@@ -42,8 +43,15 @@ NoteWidget::NoteWidget(int id)
     auto *closeButton = new QPushButton("×");
     closeButton->setFixedSize(20, 20);
 
-    handleLayout->addStretch();
-    handleLayout->addWidget(closeButton);
+    // Title area
+    titleEdit = new QLineEdit;
+    titleEdit->setPlaceholderText("Title");
+    titleEdit->setFrame(false);
+    titleEdit->setReadOnly(true);
+    titleEdit->installEventFilter(this);
+
+    handleLayout->addWidget(titleEdit, 1);
+    handleLayout->addWidget(closeButton, 0);
 
     handle->installEventFilter(this);
 
@@ -82,6 +90,21 @@ NoteWidget::NoteWidget(int id)
         this,
         &NoteWidget::deleteNote);
 
+    connect(titleEdit,
+        &QLineEdit::editingFinished,
+        this,
+        &NoteWidget::save);
+
+    connect(titleEdit,
+        &QLineEdit::editingFinished,
+        this,
+        [this]()
+        {
+            editingTitle = false;
+            titleEdit->setReadOnly(true);
+            save();
+        });
+
     auto *timer = new QTimer(this);
 
     connect(timer,
@@ -97,6 +120,7 @@ void NoteWidget::save()
     NoteData n;
 
     n.id = m_id;
+    n.title = titleEdit->text();
     n.text = editor->toPlainText();
 
     n.x = x();
@@ -118,9 +142,45 @@ void NoteWidget::closeEvent(QCloseEvent *event)
 bool NoteWidget::eventFilter(QObject *obj, QEvent *event)
 {
     //
+    // TITLE
+    //
+    if (obj == titleEdit)
+    {
+        switch (event->type())
+        {
+        case QEvent::MouseButtonDblClick:
+        {
+            editingTitle = true;
+
+            titleEdit->setReadOnly(false);
+            titleEdit->setFocus();
+            titleEdit->selectAll();
+
+            return true;
+        }
+
+        case QEvent::FocusOut:
+        {
+            if (editingTitle)
+            {
+                editingTitle = false;
+                titleEdit->setReadOnly(true);
+                save();
+            }
+
+            break;
+        }
+
+        default:
+            break;
+        }
+    }
+
+    //
     // MOVE
     //
-    if (obj == handle)
+    if ((obj == handle) ||
+        (obj == titleEdit && titleEdit->isReadOnly()))
     {
         switch (event->type())
         {
@@ -360,6 +420,13 @@ void NoteWidget::setColor(const QString& color)
         QPushButton:hover {
             background: rgba(255,0,0,50);
         }
+
+        QLineEdit {
+            background: transparent;
+            border: none;
+            padding-left: 4px;
+            font-weight: bold;
+        }
     )")
         .arg(noteColor.name())
         .arg(handleColor.name())
@@ -371,4 +438,10 @@ void NoteWidget::setColor(const QString& color)
             "color: %1;"
             "font-size: 14px;")
             .arg(borderColor.name()));
+}
+
+void NoteWidget::setTitle(
+    const QString& title)
+{
+    titleEdit->setText(title);
 }

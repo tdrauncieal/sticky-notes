@@ -7,6 +7,7 @@
 struct NoteData
 {
     int id;
+    QString title;
     QString text;
     int x;
     int y;

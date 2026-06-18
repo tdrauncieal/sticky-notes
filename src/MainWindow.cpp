@@ -87,6 +87,7 @@ MainWindow::MainWindow()
 
         note->setText(n.text);
         note->setColor(n.color);
+        note->setTitle(n.title);
 
         note->move(n.x, n.y);
         note->resize(n.width, n.height);
