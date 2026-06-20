@@ -31,16 +31,20 @@ bool Database::open()
 
     QSqlQuery q;
 
-    q.exec(
-        "CREATE TABLE IF NOT EXISTS notes("
-        "id INTEGER PRIMARY KEY,"
-        "text TEXT,"
-        "x INTEGER,"
-        "y INTEGER,"
-        "w INTEGER,"
-        "h INTEGER)"
-        "color TEXT DEFAULT '#FFF59D')"
-    );
+    qDebug() << "Database opened at" << path;
+    if (!q.exec(R"(
+        CREATE TABLE IF NOT EXISTS notes(
+            id INTEGER PRIMARY KEY,
+            title TEXT,
+            text TEXT,
+            x INTEGER,
+            y INTEGER,
+            w INTEGER,
+            h INTEGER,
+            color TEXT DEFAULT '#FFF59D'
+        )
+    )"))
+        qDebug() << q.lastError().text();
 
     return true;
 }

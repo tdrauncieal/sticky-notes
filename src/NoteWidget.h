@@ -1,4 +1,5 @@
 #pragma once
+#include "NoteView.h"
 
 #include <QWidget>
 #include <QPoint>
@@ -8,35 +9,21 @@ class QTextEdit;
 class QWidget;
 class QLabel;
 class QLineEdit;
-class NoteWidget : public QWidget
+class NoteWidget : public NoteView
 {
     Q_OBJECT
 
 public:
     explicit NoteWidget(int id);
-    void setText(const QString& text);
-    void setColor(const QString& color);
-    void setTitle(const QString& title);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *obj, QEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
-
-private slots:
-    void save();
-    void deleteNote();
+    void updateColorTheme() override;
 
 private:
-    int m_id;
-
-    QLineEdit *titleEdit;
-    bool editingTitle = false;
-
-    QTextEdit *editor;
-    QWidget *handle;
-
     QLabel *resizeHandle;
     QLabel *cornerSpacer;
 
@@ -46,6 +33,4 @@ private:
     bool resizing = false;
     QPoint resizeStartPos;
     QSize resizeStartSize;
-
-    QString currentColor = "#FFF59D";
 };

@@ -3,13 +3,10 @@
 
 #include <QTextEdit>
 #include <QVBoxLayout>
-#include <QTimer>
 #include <QMouseEvent>
 #include <QEvent>
 #include <QWidget>
 #include <QPushButton>
-#include <QHBoxLayout>
-#include <QMessageBox>
 #include <QMenu>
 #include <QContextMenuEvent>
 #include <QLabel>
@@ -17,7 +14,7 @@
 #include <QLineEdit>
 
 NoteWidget::NoteWidget(int id)
-    : m_id(id)
+    : NoteView(id)
 {
     setWindowFlags(
         Qt::Window |
@@ -27,37 +24,13 @@ NoteWidget::NoteWidget(int id)
 
     setWindowTitle("Post-it");
 
-    auto *layout = new QVBoxLayout(this);
-
-    layout->setSpacing(0);
-    layout->setContentsMargins(0, 0, 0, 0);
-
-    // Title bar for moving the note
-    handle = new QWidget(this);
-    handle->setObjectName("handle");
-    handle->setFixedHeight(24);
-
-    auto *handleLayout = new QHBoxLayout(handle);
-    handleLayout->setContentsMargins(4, 0, 4, 0);
-
     auto *closeButton = new QPushButton("×");
     closeButton->setFixedSize(20, 20);
 
-    // Title area
-    titleEdit = new QLineEdit;
-    titleEdit->setPlaceholderText("Title");
-    titleEdit->setFrame(false);
-    titleEdit->setReadOnly(true);
-    titleEdit->installEventFilter(this);
-
-    handleLayout->addWidget(titleEdit, 1);
     handleLayout->addWidget(closeButton, 0);
 
+    titleEdit->installEventFilter(this);
     handle->installEventFilter(this);
-
-    // Text area
-    editor = new QTextEdit(this);
-
     editor->installEventFilter(this);
 
     cornerSpacer = new QLabel(editor);
@@ -80,57 +53,10 @@ NoteWidget::NoteWidget(int id)
     resizeHandle->raise();
     resizeHandle->installEventFilter(this);
 
-    layout->addWidget(handle);
-    layout->addWidget(editor);
-
-    setColor("#FFF59D");
-
     connect(closeButton,
         &QPushButton::clicked,
         this,
-        &NoteWidget::deleteNote);
-
-    connect(titleEdit,
-        &QLineEdit::editingFinished,
-        this,
-        &NoteWidget::save);
-
-    connect(titleEdit,
-        &QLineEdit::editingFinished,
-        this,
-        [this]()
-        {
-            editingTitle = false;
-            titleEdit->setReadOnly(true);
-            save();
-        });
-
-    auto *timer = new QTimer(this);
-
-    connect(timer,
-            &QTimer::timeout,
-            this,
-            &NoteWidget::save);
-
-    timer->start(3000);
-}
-
-void NoteWidget::save()
-{
-    NoteData n;
-
-    n.id = m_id;
-    n.title = titleEdit->text();
-    n.text = editor->toPlainText();
-
-    n.x = x();
-    n.y = y();
-
-    n.width = width();
-    n.height = height();
-    n.color = currentColor;
-
-    Database::instance().saveNote(n);
+        &NoteView::deleteNote);
 }
 
 void NoteWidget::closeEvent(QCloseEvent *event)
@@ -293,28 +219,6 @@ bool NoteWidget::eventFilter(QObject *obj, QEvent *event)
     return QWidget::eventFilter(obj, event);
 }
 
-void NoteWidget::setText(const QString& text)
-{
-    editor->setPlainText(text);
-}
-
-void NoteWidget::deleteNote()
-{
-    auto reply =
-        QMessageBox::question(
-            this,
-            "Delete",
-            "Delete this note?"
-        );
-
-    if (reply != QMessageBox::Yes)
-        return;
-
-    Database::instance().deleteNote(m_id);
-
-    close();
-}
-
 void NoteWidget::contextMenuEvent(QContextMenuEvent *event)
 {
     QMenu menu(this);
@@ -383,65 +287,14 @@ void NoteWidget::resizeEvent(QResizeEvent *event)
     }
 }
 
-void NoteWidget::setColor(const QString& color)
+void NoteWidget::updateColorTheme()
 {
-    currentColor = color;
-
-    QColor noteColor(color);
-
-    QColor handleColor =
-        noteColor.darker(115);
-
-    QColor borderColor =
-        noteColor.darker(140);
-
-    setStyleSheet(QString(R"(
-        QWidget {
-            background: %1;
-        }
-
-        #handle {
-            background: %2;
-            border-bottom: 1px solid %3;
-        }
-
-        QTextEdit {
-            background: %1;
-            border: none;
-            padding: 4px;
-        }
-
-        QPushButton {
-            border: none;
-            background: transparent;
-            font-weight: bold;
-        }
-
-        QPushButton:hover {
-            background: rgba(255,0,0,50);
-        }
-
-        QLineEdit {
-            background: transparent;
-            border: none;
-            padding-left: 4px;
-            font-weight: bold;
-        }
-    )")
-        .arg(noteColor.name())
-        .arg(handleColor.name())
-        .arg(borderColor.name()));
+    NoteView::updateColorTheme();
 
     resizeHandle->setStyleSheet(
         QString(
             "background: transparent;"
             "color: %1;"
             "font-size: 14px;")
-            .arg(borderColor.name()));
-}
-
-void NoteWidget::setTitle(
-    const QString& title)
-{
-    titleEdit->setText(title);
+            .arg(borderColor().name()));
 }

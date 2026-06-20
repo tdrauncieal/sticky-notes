@@ -16,6 +16,14 @@ qt_add_executable(sticky-notes
     src/NoteWidget.h
     src/Database.cpp
     src/Database.h
+    src/SearchDialog.cpp
+    src/SearchDialog.h
+    src/SearchResultWidget.h
+    src/SearchResultWidget.cpp
+    src/NoteView.h
+    src/NoteView.cpp
+    src/EmbeddedNoteWidget.h
+    src/EmbeddedNoteWidget.cpp
 )
 
 target_link_libraries(sticky-notes
