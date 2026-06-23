@@ -3,6 +3,7 @@
 #include "NoteWidget.h"
 #include "SearchDialog.h"
 #include "SearchResultWidget.h"
+#include "EmbeddedNoteWidget.h"
 
 #include <QMenuBar>
 #include <QAction>
@@ -13,8 +14,8 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QVBoxLayout>
+#include <QScrollArea>
 
 MainWindow::MainWindow()
 {
@@ -23,7 +24,21 @@ MainWindow::MainWindow()
         "Search all notes..."
     );
 
-    notesList = new QListWidget;
+    scrollArea = new QScrollArea;
+
+    notesContainer =
+        new QWidget;
+
+    notesLayout =
+        new QVBoxLayout(
+            notesContainer);
+    notesLayout->addStretch();
+
+    scrollArea->setWidget(
+        notesContainer);
+
+    scrollArea->setWidgetResizable(
+        true);
 
     auto *central =
         new QWidget(this);
@@ -32,7 +47,7 @@ MainWindow::MainWindow()
         new QVBoxLayout(central);
 
     layout->addWidget(searchEdit);
-    layout->addWidget(notesList);
+    layout->addWidget(scrollArea);
 
     setCentralWidget(central);
 
@@ -133,7 +148,11 @@ MainWindow::MainWindow()
         note->show();
 
         notes.push_back(note);
-        addNoteToList(note);
+        connect(note,
+                &NoteView::noteChanged,
+                this,
+                &MainWindow::refreshEmbeddedNotes);
+        addEmbeddedNote(note);
     }
 
     //
@@ -153,6 +172,17 @@ void MainWindow::createNote()
     note->show();
 
     notes.push_back(note);
+    connect(note,
+            &NoteView::noteChanged,
+            this,
+            &MainWindow::refreshEmbeddedNotes);
+
+    connect(note,
+        &NoteView::noteDeleted,
+        this,
+        &MainWindow::onNoteDeleted);
+
+    addEmbeddedNote(note);
 }
 
 void MainWindow::showAllNotes()
@@ -201,30 +231,33 @@ void MainWindow::searchNotes()
     dlg.exec();
 }
 
-void MainWindow::addNoteToList(
-    NoteWidget *note)
+void MainWindow::addEmbeddedNote(
+    NoteWidget *source)
 {
-    auto *item =
-        new QListWidgetItem;
+    auto *embedded =
+        new EmbeddedNoteWidget(
+            source->id());
 
-    item->setData(
-        Qt::UserRole,
-        note->id());
+    embedded->setTitle(
+        source->title());
 
-    auto *widget =
-        new SearchResultWidget(
-            note->title(),
-            note->previewText(),
-            note->color());
+    embedded->setText(
+        source->text());
 
-    item->setSizeHint(
-        widget->sizeHint());
+    embedded->setColor(
+        source->color());
 
-    notesList->addItem(item);
+    notesLayout->insertWidget(
+        notesLayout->count() - 1,
+        embedded);
 
-    notesList->setItemWidget(
-        item,
-        widget);
+    embeddedNotes.push_back(
+        embedded);
+
+    connect(embedded,
+        &NoteView::noteDeleted,
+        this,
+        &MainWindow::onNoteDeleted);
 }
 
 void MainWindow::filterNotes()
@@ -232,20 +265,8 @@ void MainWindow::filterNotes()
     QString pattern =
         searchEdit->text();
 
-    for(int i = 0;
-        i < notesList->count();
-        ++i)
+    for(auto *note : embeddedNotes)
     {
-        auto *item =
-            notesList->item(i);
-
-        int id =
-            item->data(
-                Qt::UserRole).toInt();
-
-        NoteWidget *note =
-            findNote(id);
-
         bool visible =
             note->title()
                 .contains(
@@ -257,8 +278,8 @@ void MainWindow::filterNotes()
                     pattern,
                     Qt::CaseInsensitive);
 
-        item->setHidden(
-            !visible);
+        note->setVisible(
+            visible);
     }
 }
 
@@ -274,4 +295,45 @@ NoteWidget* MainWindow::findNote(int id) const
     }
 
     return nullptr;
+}
+
+void MainWindow::refreshEmbeddedNotes()
+{
+    for(auto *note : embeddedNotes)
+        delete note;
+
+    embeddedNotes.clear();
+
+    for(auto *note : notes)
+        addEmbeddedNote(note);
+
+    filterNotes();
+}
+
+void MainWindow::onNoteDeleted(int id)
+{
+    //
+    // delete NoteWidget
+    //
+    auto it =
+        std::remove_if(
+            notes.begin(),
+            notes.end(),
+            [id](auto *note)
+            {
+                if (note->id() != id)
+                    return false;
+
+                note->close();
+                note->deleteLater();
+
+                return true;
+            });
+
+    notes.erase(it, notes.end());
+
+    //
+    // rebuild previews
+    //
+    refreshEmbeddedNotes();
 }

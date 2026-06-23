@@ -15,6 +15,10 @@ NoteView::NoteView(int id, QWidget *parent)
     , editor(nullptr)
     , currentColor("#FFF59D")
 {
+    lastSavedTitle.clear();
+    lastSavedText.clear();
+    lastSavedColor = currentColor;
+
     auto *layout = new QVBoxLayout(this);
 
     layout->setSpacing(0);
@@ -181,21 +185,28 @@ void NoteView::save()
     if (!editor || !titleEdit)
         return;
 
+    QString title = titleEdit->text();
+    QString text = editor->toPlainText();
+
+    if (title == lastSavedTitle &&
+        text == lastSavedText &&
+        currentColor == lastSavedColor)
+    {
+        return;
+    }
+
     NoteData n;
 
     n.id = m_id;
     n.title = titleEdit->text();
     n.text = editor->toPlainText();
-
-    n.x = x();
-    n.y = y();
-
-    n.width = width();
-    n.height = height();
-
     n.color = currentColor;
 
-    Database::instance().saveNote(n);
+    Database::instance().saveContent(n);
+
+    lastSavedTitle = title;
+    lastSavedText = text;
+    lastSavedColor = currentColor;
 
     emit noteChanged();
 }
@@ -214,7 +225,5 @@ void NoteView::deleteNote()
 
     Database::instance().deleteNote(m_id);
 
-    emit noteChanged();
-
-    close();
+    emit noteDeleted(m_id);
 }

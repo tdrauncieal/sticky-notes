@@ -110,6 +110,43 @@ void Database::saveNote(const NoteData& n)
     q.exec();
 }
 
+void Database::saveContent(const NoteData& n)
+{
+    QSqlQuery q;
+
+    q.prepare(
+        "UPDATE notes SET "
+        "title=?,text=?,color=? "
+        "WHERE id=?"
+    );
+
+    q.addBindValue(n.title);
+    q.addBindValue(n.text);
+    q.addBindValue(n.color);
+    q.addBindValue(n.id);
+
+    q.exec();
+}
+
+void Database::saveGeometry(const NoteData& n)
+{
+    QSqlQuery q;
+
+    q.prepare(
+        "UPDATE notes SET "
+        "x=?,y=?,w=?,h=? "
+        "WHERE id=?"
+    );
+
+    q.addBindValue(n.x);
+    q.addBindValue(n.y);
+    q.addBindValue(n.width);
+    q.addBindValue(n.height);
+    q.addBindValue(n.id);
+
+    q.exec();
+}
+
 void Database::deleteNote(int id)
 {
     QSqlQuery q;

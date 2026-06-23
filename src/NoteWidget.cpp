@@ -56,24 +56,55 @@ NoteWidget::NoteWidget(int id)
     connect(closeButton,
         &QPushButton::clicked,
         this,
-        &NoteView::deleteNote);
+        [this]()
+        {
+            save();
+            saveGeometry();
+            hide();
+        });
 }
 
 void NoteWidget::closeEvent(QCloseEvent *event)
 {
     save();
+    saveGeometry();
     QWidget::closeEvent(event);
 }
 
-bool NoteWidget::eventFilter(QObject *obj, QEvent *event)
+bool NoteWidget::eventFilter(
+    QObject *obj,
+    QEvent *event)
 {
-    //
-    // TITLE
-    //
     if (obj == titleEdit)
     {
-        switch (event->type())
-        {
+        if (handleTitleEvent(event))
+            return true;
+    }
+
+    if (obj == handle ||
+        (obj == titleEdit &&
+         titleEdit->isReadOnly()))
+    {
+        if (handleDragEvent(event))
+            return true;
+    }
+
+    if (obj == resizeHandle)
+    {
+        if (handleResizeEvent(event))
+            return true;
+    }
+
+    return QWidget::eventFilter(
+        obj,
+        event);
+}
+
+bool NoteWidget::handleTitleEvent(
+    QEvent *event)
+{
+    switch (event->type())
+    {
         case QEvent::MouseButtonDblClick:
         {
             editingTitle = true;
@@ -90,133 +121,159 @@ bool NoteWidget::eventFilter(QObject *obj, QEvent *event)
             if (editingTitle)
             {
                 editingTitle = false;
-                titleEdit->setReadOnly(true);
+
+                titleEdit->setReadOnly(
+                    true);
+
                 save();
             }
 
-            break;
+            return false;
+        }
+
+        case QEvent::ContextMenu:
+        {
+            auto *e =
+                static_cast<QContextMenuEvent*>(
+                    event);
+
+            contextMenuEvent(e);
+
+            return true;
         }
 
         default:
-            break;
-        }
+            return false;
     }
+}
 
-    //
-    // MOVE
-    //
-    if ((obj == handle) ||
-        (obj == titleEdit && titleEdit->isReadOnly()))
+bool NoteWidget::handleDragEvent(
+    QEvent *event)
+{
+    switch (event->type())
     {
-        switch (event->type())
+        case QEvent::MouseButtonPress:
         {
-            case QEvent::MouseButtonPress:
+            auto *e =
+                static_cast<QMouseEvent*>(
+                    event);
+
+            if (e->button() !=
+                Qt::LeftButton)
             {
-                auto *e =
-                    static_cast<QMouseEvent*>(event);
-
-                if (e->button() == Qt::LeftButton)
-                {
-                    dragging = true;
-
-                    dragPosition =
-                        e->globalPosition().toPoint()
-                        - frameGeometry().topLeft();
-                }
-
-                return true;
+                return false;
             }
 
-            case QEvent::MouseMove:
-            {
-                if (!dragging)
-                    return true;
+            dragging = true;
 
-                auto *e =
-                    static_cast<QMouseEvent*>(event);
+            dragPosition =
+                e->globalPosition()
+                    .toPoint()
+                - frameGeometry()
+                    .topLeft();
 
-                move(
-                    e->globalPosition().toPoint()
-                    - dragPosition
-                );
-
-                return true;
-            }
-
-            case QEvent::MouseButtonRelease:
-            {
-                dragging = false;
-                save();
-                return true;
-            }
-
-            default:
-                break;
+            return true;
         }
-    }
 
-    //
-    // RESIZE
-    //
-    if (obj == resizeHandle)
+        case QEvent::MouseMove:
+        {
+            if (!dragging)
+                return true;
+
+            auto *e =
+                static_cast<QMouseEvent*>(
+                    event);
+
+            move(
+                e->globalPosition()
+                    .toPoint()
+                - dragPosition);
+
+            return true;
+        }
+
+        case QEvent::MouseButtonRelease:
+        {
+            dragging = false;
+
+            saveGeometry();
+
+            return true;
+        }
+
+        default:
+            return false;
+    }
+}
+
+bool NoteWidget::handleResizeEvent(
+    QEvent *event)
+{
+    switch (event->type())
     {
-        switch (event->type())
+        case QEvent::MouseButtonPress:
         {
-            case QEvent::MouseButtonPress:
+            auto *e =
+                static_cast<QMouseEvent*>(
+                    event);
+
+            if (e->button() !=
+                Qt::LeftButton)
             {
-                auto *e =
-                    static_cast<QMouseEvent*>(event);
-
-                if (e->button() == Qt::LeftButton)
-                {
-                    resizing = true;
-
-                    resizeStartPos =
-                        e->globalPosition().toPoint();
-
-                    resizeStartSize = size();
-                }
-
-                return true;
+                return false;
             }
 
-            case QEvent::MouseMove:
-            {
-                if (!resizing)
-                    return true;
+            resizing = true;
 
-                auto *e =
-                    static_cast<QMouseEvent*>(event);
+            resizeStartPos =
+                e->globalPosition()
+                    .toPoint();
 
-                QPoint delta =
-                    e->globalPosition().toPoint()
-                    - resizeStartPos;
+            resizeStartSize =
+                size();
 
-                resize(
-                    qMax(150,
-                         resizeStartSize.width()
-                         + delta.x()),
-                    qMax(100,
-                         resizeStartSize.height()
-                         + delta.y())
-                );
-
-                return true;
-            }
-
-            case QEvent::MouseButtonRelease:
-            {
-                resizing = false;
-                save();
-                return true;
-            }
-
-            default:
-                break;
+            return true;
         }
-    }
 
-    return QWidget::eventFilter(obj, event);
+        case QEvent::MouseMove:
+        {
+            if (!resizing)
+                return true;
+
+            auto *e =
+                static_cast<QMouseEvent*>(
+                    event);
+
+            QPoint delta =
+                e->globalPosition()
+                    .toPoint()
+                - resizeStartPos;
+
+            resize(
+                qMax(
+                    150,
+                    resizeStartSize.width()
+                    + delta.x()),
+                qMax(
+                    100,
+                    resizeStartSize.height()
+                    + delta.y()));
+
+            return true;
+        }
+
+        case QEvent::MouseButtonRelease:
+        {
+            resizing = false;
+
+            saveGeometry();
+
+            return true;
+        }
+
+        default:
+            return false;
+    }
 }
 
 void NoteWidget::contextMenuEvent(QContextMenuEvent *event)
@@ -297,4 +354,19 @@ void NoteWidget::updateColorTheme()
             "color: %1;"
             "font-size: 14px;")
             .arg(borderColor().name()));
+}
+
+void NoteWidget::saveGeometry()
+{
+    NoteData n;
+
+    n.id = m_id;
+
+    n.x = x();
+    n.y = y();
+
+    n.width = width();
+    n.height = height();
+
+    Database::instance().saveGeometry(n);
 }

@@ -22,6 +22,12 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void updateColorTheme() override;
+    void saveGeometry();
+
+private:
+    bool handleTitleEvent(QEvent *event);
+    bool handleDragEvent(QEvent *event);
+    bool handleResizeEvent(QEvent *event);
 
 private:
     QLabel *resizeHandle;

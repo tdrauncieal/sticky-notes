@@ -22,11 +22,12 @@ public:
     QString previewText(int maxLen = 80) const;
 
     void setTitle(const QString& title);
-    void setText(const QString& text);
+    virtual void setText(const QString& text);
     void setColor(const QString& color);
 
 signals:
     void noteChanged();
+    void noteDeleted(int id);
 
 public slots:
     virtual void save();
@@ -51,4 +52,8 @@ protected:
     QString currentColor;
 
     bool editingTitle = false;
+
+    QString lastSavedTitle;
+    QString lastSavedText;
+    QString lastSavedColor;
 };

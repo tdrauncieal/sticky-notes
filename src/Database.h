@@ -28,6 +28,8 @@ public:
     int createNote();
 
     void saveNote(const NoteData& note);
+    void saveContent(const NoteData& n);
+    void saveGeometry(const NoteData& n);
 
     void deleteNote(int id);
 
