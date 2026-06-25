@@ -258,6 +258,23 @@ void MainWindow::addEmbeddedNote(
         &NoteView::noteDeleted,
         this,
         &MainWindow::onNoteDeleted);
+
+    connect(
+        embedded,
+        &EmbeddedNoteWidget::activated,
+        this,
+        [this](int id)
+        {
+            auto *note =
+                findNote(id);
+
+            if (!note)
+                return;
+
+            note->show();
+            note->raise();
+            note->activateWindow();
+        });
 }
 
 void MainWindow::filterNotes()

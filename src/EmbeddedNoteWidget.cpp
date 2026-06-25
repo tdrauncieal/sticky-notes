@@ -30,7 +30,9 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
             &NoteView::deleteNote);
 
     titleEdit->setReadOnly(true);
+    titleEdit->setAttribute(Qt::WA_TransparentForMouseEvents);
     editor->setReadOnly(true);
+    editor->setAttribute(Qt::WA_TransparentForMouseEvents);
 
     editor->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -73,4 +75,12 @@ void EmbeddedNoteWidget::setText(
     };
 
     NoteView::setText(makePreview(text));
+}
+
+void EmbeddedNoteWidget::mouseDoubleClickEvent(
+    QMouseEvent *event)
+{
+    emit activated(id());
+
+    NoteView::mouseDoubleClickEvent(event);
 }

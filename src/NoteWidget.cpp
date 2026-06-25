@@ -12,6 +12,8 @@
 #include <QLabel>
 #include <QResizeEvent>
 #include <QLineEdit>
+#include <QPainterPath>
+#include <QRegion>
 
 NoteWidget::NoteWidget(int id)
     : NoteView(id)
@@ -23,6 +25,7 @@ NoteWidget::NoteWidget(int id)
     );
 
     setWindowTitle("Post-it");
+    setAttribute(Qt::WA_TranslucentBackground);
 
     auto *closeButton = new QPushButton("×");
     closeButton->setFixedSize(20, 20);
@@ -32,6 +35,27 @@ NoteWidget::NoteWidget(int id)
     titleEdit->installEventFilter(this);
     handle->installEventFilter(this);
     editor->installEventFilter(this);
+
+    editor->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(
+        editor,
+        &QTextEdit::customContextMenuRequested,
+        this,
+        [this](const QPoint &pos)
+        {
+            auto *menu =
+                editor->createStandardContextMenu();
+
+            menu->addSeparator();
+            auto *noteMenu = menu->addMenu("Note actions");
+
+            addNoteActions(*noteMenu);
+
+            menu->exec(
+                editor->mapToGlobal(pos));
+
+            delete menu;
+        });
 
     cornerSpacer = new QLabel(editor);
     editor->setCornerWidget(cornerSpacer);
@@ -279,56 +303,8 @@ bool NoteWidget::handleResizeEvent(
 void NoteWidget::contextMenuEvent(QContextMenuEvent *event)
 {
     QMenu menu(this);
-
-    QAction *remove =
-        menu.addAction("Delete note");
-
-    auto *colorMenu =
-        menu.addMenu("Color");
-
-    QAction *yellow =
-        colorMenu->addAction("Yellow");
-
-    QAction *green =
-        colorMenu->addAction("Green");
-
-    QAction *blue =
-        colorMenu->addAction("Blue");
-
-    QAction *pink =
-        colorMenu->addAction("Pink");
-
-    QAction *selected =
-        menu.exec(event->globalPos());
-
-    if (selected == remove)
-    {
-        deleteNote();
-    }
-    else if (selected == yellow)
-    {
-        setColor("#FFF59D");
-        save();
-    }
-    else if (selected == green)
-    {
-        setColor("#A5D6A7");
-        save();
-    }
-    else if (selected == blue)
-    {
-        setColor("#90CAF9");
-        save();
-    }
-    else if (selected == pink)
-    {
-        setColor("#F8BBD0");
-        save();
-    }
-    else if (selected == remove)
-    {
-        deleteNote();
-    }
+    addNoteActions(menu);
+    menu.exec(event->globalPos());
 }
 
 void NoteWidget::resizeEvent(QResizeEvent *event)
@@ -342,6 +318,10 @@ void NoteWidget::resizeEvent(QResizeEvent *event)
             height() - resizeHandle->height()
         );
     }
+
+    QPainterPath path;
+    path.addRoundedRect( rect(), 8, 8);
+    setMask( QRegion( path.toFillPolygon() .toPolygon()));
 }
 
 void NoteWidget::updateColorTheme()
@@ -369,4 +349,72 @@ void NoteWidget::saveGeometry()
     n.height = height();
 
     Database::instance().saveGeometry(n);
+}
+
+QAction* NoteWidget::addAction(
+    QMenu& menu,
+    const QString& text,
+    std::function<void()> handler)
+{
+    auto *action =
+        menu.addAction(text);
+
+    connect(action,
+            &QAction::triggered,
+            this,
+            handler);
+
+    return action;
+}
+
+void NoteWidget::addNoteActions(QMenu& menu)
+{
+    auto *colorMenu =
+        menu.addMenu("Color");
+
+    addAction(
+        *colorMenu,
+        "Yellow",
+        [this]()
+        {
+            setColor("#FFF59D");
+            save();
+        });
+
+    addAction(
+        *colorMenu,
+        "Green",
+        [this]()
+        {
+            setColor("#A5D6A7");
+            save();
+        });
+
+    addAction(
+        *colorMenu,
+        "Blue",
+        [this]()
+        {
+            setColor("#90CAF9");
+            save();
+        });
+
+    addAction(
+        *colorMenu,
+        "Pink",
+        [this]()
+        {
+            setColor("#F8BBD0");
+            save();
+        });
+
+    menu.addSeparator();
+
+    addAction(
+        menu,
+        "Delete note",
+        [this]()
+        {
+            deleteNote();
+        });
 }

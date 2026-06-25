@@ -13,6 +13,11 @@ public:
         QWidget *parent = nullptr);
     void setText(const QString& text) override;
 
+signals:
+    void activated(int id);
+
 protected:
     void save() override;
+    void mouseDoubleClickEvent(
+        QMouseEvent *event) override;
 };

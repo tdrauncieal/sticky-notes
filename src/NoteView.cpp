@@ -149,6 +149,8 @@ void NoteView::updateColorTheme()
 
         #handle {
             background: %2;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
             border-bottom: 1px solid %3;
         }
 
@@ -156,6 +158,8 @@ void NoteView::updateColorTheme()
             background: %1;
             border: none;
             padding: 4px;
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
         }
 
         QLineEdit {

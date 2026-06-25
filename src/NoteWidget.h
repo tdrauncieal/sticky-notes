@@ -28,6 +28,11 @@ private:
     bool handleTitleEvent(QEvent *event);
     bool handleDragEvent(QEvent *event);
     bool handleResizeEvent(QEvent *event);
+    QAction* addAction(
+        QMenu &menu,
+        const QString &text,
+        std::function<void()> handler);
+    void addNoteActions(QMenu& menu);
 
 private:
     QLabel *resizeHandle;

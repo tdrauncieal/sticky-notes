@@ -88,28 +88,6 @@ int Database::createNote()
     return q.lastInsertId().toInt();
 }
 
-void Database::saveNote(const NoteData& n)
-{
-    QSqlQuery q;
-
-    q.prepare(
-        "UPDATE notes SET "
-        "title=?,text=?,x=?,y=?,w=?,h=?,color=? "
-        "WHERE id=?"
-    );
-
-    q.addBindValue(n.title);
-    q.addBindValue(n.text);
-    q.addBindValue(n.x);
-    q.addBindValue(n.y);
-    q.addBindValue(n.width);
-    q.addBindValue(n.height);
-    q.addBindValue(n.color);
-    q.addBindValue(n.id);
-
-    q.exec();
-}
-
 void Database::saveContent(const NoteData& n)
 {
     QSqlQuery q;
