@@ -2,6 +2,7 @@
 
 #include <QMainWindow>
 #include <QPointer>
+#include <QHash>
 #include <QCloseEvent>
 #include <vector>
 
@@ -51,6 +52,7 @@ private:
     QSize newNoteSize;
     QPoint cascadeStep{28, 28};
     std::vector<Entry> notes;
+    QHash<int, QList<EmbeddedNoteWidget*>> panelChildren;
     QSystemTrayIcon* trayIcon;
     QLineEdit* searchEdit;
     QScrollArea *scrollArea;

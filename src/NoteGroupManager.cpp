@@ -49,6 +49,7 @@ bool NoteGroupManager::setParent(int child, int parent)
         return false;
     entries[child].model->note.parentId = parent;
     sync();
+    emit hierarchyChanged();
     return true;
 }
 

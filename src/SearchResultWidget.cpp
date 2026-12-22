@@ -25,6 +25,9 @@ SearchResultWidget::SearchResultWidget(
     previewLabel =
         new QLabel(preview);
 
+    titleLabel->setTextFormat(Qt::PlainText);
+    previewLabel->setTextFormat(Qt::PlainText);
+
     QFont titleFont =
         titleLabel->font();
 

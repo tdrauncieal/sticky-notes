@@ -4,12 +4,23 @@
 #include <QTextEdit>
 #include <QPushButton>
 #include <QHBoxLayout>
+#include <QPainter>
 
 EmbeddedNoteWidget::EmbeddedNoteWidget(
     NoteModel& source,
     QWidget *parent)
     : NoteView(source, parent)
 {
+    groupButton = new QPushButton(handle);
+    groupButton->setObjectName("panelGroupButton");
+    groupButton->setFixedHeight(20);
+    groupButton->hide();
+    handleLayout->insertWidget(0, groupButton);
+    connect(groupButton, &QPushButton::clicked, this, [this] {
+        expanded = !expanded;
+        emit expansionChanged();
+    });
+
     auto *deleteButton =
         new QPushButton("🗑");
 
@@ -60,6 +71,46 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
     f.setPointSize(qMax( 7.0, f.pointSize() * 0.85));
     editor->setFont(f);
     titleEdit->setFont(f);
+}
+
+void EmbeddedNoteWidget::setGroupInfo(int count, int matches, bool searching)
+{
+    groupButton->setVisible(count > 0);
+    if (!count) {
+        expanded = true;
+        return;
+    }
+    const bool open = searching ? matches > 0 : expanded;
+    const QString label = searching && matches != count
+        ? QString("%1/%2").arg(matches).arg(count) : QString::number(count);
+    groupButton->setText((open ? QString("▾ ") : QString("▸ ")) + label);
+    groupButton->setFixedWidth(groupButton->fontMetrics().horizontalAdvance(groupButton->text()) + 10);
+    groupButton->setEnabled(!searching);
+    const QString action = searching ? "Subnotes matching the search"
+        : open ? "Collapse subnotes in the panel" : "Expand subnotes in the panel";
+    groupButton->setAccessibleName(action + " (" + label + ")");
+    groupButton->setToolTip(action);
+}
+
+void EmbeddedNoteWidget::setBranch(bool last)
+{
+    lastChild = last;
+    layout()->setContentsMargins(data().parentId ? 24 : 0, 0, 0, 0);
+    update();
+}
+
+void EmbeddedNoteWidget::paintEvent(QPaintEvent* event)
+{
+    NoteView::paintEvent(event);
+    if (!data().parentId)
+        return;
+
+    QPainter painter(this);
+    painter.fillRect(0, 0, 24, height(), parentWidget()->palette().window());
+    painter.setPen(QPen(parentWidget()->palette().mid().color(), 2));
+    const int y = handle->height() / 2;
+    painter.drawLine(10, 0, 10, lastChild ? y : height());
+    painter.drawLine(10, y, 21, y);
 }
 
 void EmbeddedNoteWidget::updatePreview()

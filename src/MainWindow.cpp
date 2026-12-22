@@ -27,6 +27,7 @@
 MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
 {
     groups = new NoteGroupManager(this);
+    connect(groups, &NoteGroupManager::hierarchyChanged, this, &MainWindow::orderNotes);
     connect(groups, &NoteGroupManager::createChild, this, &MainWindow::createAt);
     setWindowFlag(Qt::WindowStaysOnTopHint);
     scrollArea = new QScrollArea;
@@ -310,6 +311,7 @@ void MainWindow::createAt(int parentId)
     if (minimizePanel)
         showMinimized();
     newlyCreated = addNote(data);
+    orderNotes();
     groups->activate(data.id);
 }
 
@@ -337,11 +339,11 @@ NoteWidget* MainWindow::addNote(const NoteData& data)
         warning->setAttribute(Qt::WA_DeleteOnClose);
         warning->show();
     });
-    auto filter = [this, model, preview] {
-        preview->setVisible(model->data().matches(searchEdit->text().trimmed()));
-    };
-    connect(model, &NoteModel::contentChanged, preview, filter);
-    filter();
+    connect(preview, &EmbeddedNoteWidget::expansionChanged, this, &MainWindow::filterNotes);
+    connect(model, &NoteModel::contentChanged, this, [this] {
+        if (!searchEdit->text().trimmed().isEmpty())
+            filterNotes();
+    });
 
     connect(window, &NoteWidget::expandedSizeChanged, this, [this](QSize size) {
         newNoteSize = size;
@@ -392,23 +394,65 @@ void MainWindow::searchNotes()
 void MainWindow::filterNotes()
 {
     const auto pattern = searchEdit->text().trimmed();
-    for (const auto& entry : notes)
-        entry.preview->setVisible(entry.model->data().matches(pattern));
+    const bool searching = !pattern.isEmpty();
+    for (const auto& entry : notes) {
+        auto* root = entry.preview;
+        if (root->data().parentId)
+            continue;
+
+        const auto children = panelChildren.value(root->id());
+        int matches = 0;
+        EmbeddedNoteWidget* last = nullptr;
+        for (auto* child : children) {
+            const bool match = !searching || child->data().matches(pattern);
+            if (match) {
+                ++matches;
+                last = child;
+            }
+            child->setVisible(match && (searching || root->isExpanded()));
+        }
+        for (auto* child : children)
+            child->setBranch(child == last);
+
+        root->setGroupInfo(children.size(), matches, searching);
+        root->setVisible(!searching || matches || root->data().matches(pattern));
+    }
 }
 
 void MainWindow::orderNotes()
 {
+    // Partition before grouping so favorites lead within their own level.
     std::stable_partition(notes.begin(), notes.end(), [](const Entry& entry) {
         return entry.model->data().favorite;
     });
-    int index = 0;
+
+    panelChildren.clear();
     for (const auto& entry : notes) {
-        if (notesLayout->itemAt(index)->widget() != entry.preview) {
-            notesLayout->removeWidget(entry.preview);
-            notesLayout->insertWidget(index, entry.preview);
+        if (int parent = entry.model->data().parentId) {
+            panelChildren[parent].append(entry.preview);
+            entry.preview->setGroupInfo(0, 0, false);
+        } else {
+            entry.preview->setBranch(false);
+        }
+    }
+
+    int index = 0;
+    auto place = [&](EmbeddedNoteWidget* preview) {
+        if (notesLayout->itemAt(index)->widget() != preview) {
+            notesLayout->removeWidget(preview);
+            notesLayout->insertWidget(index, preview);
         }
         ++index;
+    };
+    for (const auto& entry : notes) {
+        if (entry.model->data().parentId)
+            continue;
+        place(entry.preview);
+        const auto children = panelChildren.value(entry.model->data().id);
+        for (auto* child : children)
+            place(child);
     }
+    filterNotes();
 }
 
 void MainWindow::onNoteDeleted(int id)
@@ -423,6 +467,7 @@ void MainWindow::onNoteDeleted(int id)
     notes.erase(it);
     groups->remove(id);
     notesLayout->removeWidget(entry.preview);
+    orderNotes();
     entry.preview->hide();
     entry.window->hide();
     entry.preview->deleteLater();

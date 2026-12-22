@@ -21,6 +21,7 @@ public:
     NoteWidget* window(int id) const { return entries.value(id).window; }
 
 signals:
+    void hierarchyChanged();
     void createChild(int parentId);
 
 private:

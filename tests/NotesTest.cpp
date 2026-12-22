@@ -5,6 +5,7 @@
 #include "SearchDialog.h"
 
 #include <QtTest>
+#include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
@@ -33,6 +34,110 @@ private slots:
     void cleanup()
     {
         QVERIFY(QSqlQuery().exec("DELETE FROM notes"));
+    }
+
+    void panelHierarchy()
+    {
+        const int first = db.createNote();
+        const int parent = db.createNote();
+        const int other = db.createNote();
+        const int second = db.createNote(NoteData{.parentId = parent});
+        QVERIFY(db.setParent(first, parent));
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        MainWindow panel(rows);
+        panel.show();
+        auto* groups = panel.findChild<NoteGroupManager*>();
+        QMap<int, EmbeddedNoteWidget*> previews;
+        for (auto* preview : panel.findChildren<EmbeddedNoteWidget*>())
+            previews.insert(preview->id(), preview);
+        QCOMPARE(previews.size(), 4);
+        auto* root = previews[parent];
+        auto* toggle = root->findChild<QPushButton*>("panelGroupButton");
+        QVERIFY(toggle && toggle->isVisible());
+        QVERIFY(toggle->text().contains("2"));
+        auto* layout = root->parentWidget()->layout();
+        QCOMPARE(layout->indexOf(previews[first]), layout->indexOf(root) + 1);
+        QCOMPARE(layout->indexOf(previews[second]), layout->indexOf(root) + 2);
+        QVERIFY(previews[first]->layout()->contentsMargins().left() > 0);
+        QVERIFY(previews[other]->findChild<QPushButton*>("panelGroupButton")->isHidden());
+
+        for (auto* model : panel.findChildren<NoteModel*>()) {
+            if (model->data().id == second)
+                model->setFavorite(true);
+            if (model->data().id == other)
+                model->setFavorite(true);
+        }
+        QCOMPARE(layout->indexOf(previews[other]), 0);
+        QCOMPARE(layout->indexOf(root), 1);
+        QCOMPARE(layout->indexOf(previews[second]), 2);
+        QCOMPARE(layout->indexOf(previews[first]), 3);
+
+        toggle->click();
+        QVERIFY(previews[first]->isHidden() && previews[second]->isHidden());
+        QVERIFY(groups->window(first)->isVisible());
+        groups->window(parent)->setRolledUp(true);
+        toggle->click();
+        QVERIFY(previews[first]->isVisible() && previews[second]->isVisible());
+        QVERIFY(groups->window(first)->isHidden());
+        toggle->click();
+        QVERIFY(groups->setParent(first, 0));
+        QVERIFY(previews[first]->isVisible());
+        QCOMPARE(previews[first]->layout()->contentsMargins().left(), 0);
+        QVERIFY(toggle->text().contains("1"));
+        QVERIFY(groups->setParent(first, parent));
+        QVERIFY(previews[first]->isHidden());
+        QVERIFY(toggle->text().contains("2"));
+
+        QVERIFY(db.deleteNote(parent));
+        QVERIFY(QMetaObject::invokeMethod(&panel, "onNoteDeleted", Q_ARG(int, parent)));
+        QVERIFY(previews[first]->isVisible() && previews[second]->isVisible());
+        QCOMPARE(previews[second]->layout()->contentsMargins().left(), 0);
+    }
+
+    void panelSearchRestoresCollapsedGroup()
+    {
+        const int parent = db.createNote();
+        const int child = db.createNote(NoteData{.parentId = parent});
+        const int sibling = db.createNote(NoteData{.parentId = parent});
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        rows[0].title = "Project";
+        rows[1].title = "Trips";
+        rows[1].text = "one\ntwo\nthree\nTickets";
+        MainWindow panel(rows);
+        panel.show();
+        QMap<int, EmbeddedNoteWidget*> previews;
+        for (auto* preview : panel.findChildren<EmbeddedNoteWidget*>())
+            previews.insert(preview->id(), preview);
+        auto* toggle = previews[parent]->findChild<QPushButton*>("panelGroupButton");
+        toggle->click();
+        auto* search = panel.findChild<QLineEdit*>();
+        search->setText("tickets");
+        QVERIFY(previews[parent]->isVisible());
+        QVERIFY(previews[child]->isVisible());
+        QVERIFY(previews[sibling]->isHidden());
+        QVERIFY(toggle->text().contains("1/2"));
+        auto* groups = panel.findChild<NoteGroupManager*>();
+        groups->window(child)->findChild<QTextEdit*>()->setPlainText("other text");
+        QVERIFY(previews[parent]->isHidden() && previews[child]->isHidden());
+        search->setText("project");
+        QVERIFY(previews[parent]->isVisible());
+        QVERIFY(previews[child]->isHidden());
+        search->clear();
+        QVERIFY(toggle->isEnabled());
+        QVERIFY(previews[child]->isHidden() && previews[sibling]->isHidden());
+        toggle->click();
+        QVERIFY(previews[child]->isVisible() && previews[sibling]->isVisible());
+
+        SearchDialog dialog;
+        dialog.setNotes(rows);
+        dialog.findChild<QLineEdit*>()->setText("tickets");
+        auto* list = dialog.findChild<QListWidget*>();
+        QCOMPARE(list->count(), 1);
+        auto* result = list->itemWidget(list->item(0));
+        QVERIFY(result);
+        QCOMPARE(result->findChild<QLabel*>()->text(), "Project › Trips");
     }
 
     void subnoteMenuAndVisibility()

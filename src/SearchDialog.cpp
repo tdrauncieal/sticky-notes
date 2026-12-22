@@ -2,6 +2,7 @@
 #include "SearchResultWidget.h"
 
 #include <QLineEdit>
+#include <QHash>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QVBoxLayout>
@@ -58,6 +59,14 @@ void SearchDialog::filter()
     QString pattern =
         searchEdit->text().trimmed();
 
+    QHash<int, QString> parents;
+    for (const auto& note : m_notes) {
+        if (!note.parentId) {
+            const QString title = note.title.trimmed();
+            parents.insert(note.id, title.isEmpty() ? QString("Note #%1").arg(note.id) : title);
+        }
+    }
+
     for (const auto& note : m_notes)
     {
         if (!note.matches(pattern))
@@ -68,6 +77,9 @@ void SearchDialog::filter()
 
         if (title.isEmpty())
             title = "(Untitled)";
+
+        if (note.parentId)
+            title = parents.value(note.parentId) + " › " + title;
 
         QString preview =
             note.text
