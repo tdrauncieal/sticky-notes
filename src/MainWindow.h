@@ -11,6 +11,7 @@ class QLineEdit;
 class QScrollArea;
 class QVBoxLayout;
 class NoteModel;
+class NoteGroupManager;
 struct NoteData;
 class EmbeddedNoteWidget;
 class MainWindow : public QMainWindow
@@ -40,6 +41,8 @@ private:
         NoteWidget* window;
         EmbeddedNoteWidget* preview;
     };
+    NoteGroupManager* groups;
+    void createAt(int parentId);
     NoteWidget* addNote(const NoteData& data);
     void orderNotes();
     void saveSettings();

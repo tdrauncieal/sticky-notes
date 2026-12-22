@@ -61,6 +61,25 @@ bool Database::open(const QString& directory)
         return false;
     }
 
+    if (!q.exec("PRAGMA foreign_keys = ON") || !db.transaction()) {
+        qCritical() << "Cannot initialize note groups" << q.lastError() << db.lastError();
+        return false;
+    }
+    const auto columns = db.record("notes");
+    const auto addColumn = [&](const QString& name, const QString& definition) {
+        return columns.contains(name) ||
+            q.exec("ALTER TABLE notes ADD COLUMN " + name + " " + definition);
+    };
+    if (!addColumn("parent_id", "INTEGER REFERENCES notes(id) ON DELETE SET NULL") ||
+        !addColumn("visible", "INTEGER NOT NULL DEFAULT 1") ||
+        !addColumn("children_visible", "INTEGER NOT NULL DEFAULT 1") ||
+        !q.exec("CREATE INDEX IF NOT EXISTS notes_parent ON notes(parent_id)") ||
+        !db.commit()) {
+        qCritical() << "Cannot migrate note groups" << q.lastError() << db.lastError();
+        db.rollback();
+        return false;
+    }
+
     qDebug() << "Database opened at" << databasePath;
     return true;
 }
@@ -70,7 +89,7 @@ bool Database::loadNotes(std::vector<NoteData>& result)
     std::vector<NoteData> notes;
 
     QSqlQuery q(db);
-    if (!q.exec("SELECT id,title,text,favorite,rolled_up,x,y,w,h,color FROM notes")) {
+    if (!q.exec("SELECT id,title,text,favorite,rolled_up,x,y,w,h,color,parent_id,visible,children_visible FROM notes ORDER BY id")) {
         qCritical() << q.lastError();
         return false;
     }
@@ -90,6 +109,9 @@ bool Database::loadNotes(std::vector<NoteData>& result)
         n.height=q.value("h").toInt();
         n.color = q.value("color").toString();
 
+        n.parentId = q.value("parent_id").toInt();
+        n.visible = q.value("visible").toBool();
+        n.childrenVisible = q.value("children_visible").toBool();
         notes.push_back(n);
     }
 
@@ -115,8 +137,9 @@ int Database::createNote(const NoteData& data)
     QSqlQuery q;
 
     q.prepare(
-        "INSERT INTO notes(text,x,y,w,h,color)"
-        "VALUES('',?,?,?,?,?)"
+        "INSERT INTO notes(text,x,y,w,h,color,parent_id) "
+        "SELECT '',?,?,?,?,?,NULLIF(?,0) WHERE ?=0 OR EXISTS "
+        "(SELECT 1 FROM notes WHERE id=? AND parent_id IS NULL)"
     );
 
     q.addBindValue(data.x);
@@ -124,6 +147,9 @@ int Database::createNote(const NoteData& data)
     q.addBindValue(data.width);
     q.addBindValue(data.height);
     q.addBindValue(data.color);
+    q.addBindValue(data.parentId);
+    q.addBindValue(data.parentId);
+    q.addBindValue(data.parentId);
     return executeWrite(q) ? q.lastInsertId().toInt() : 0;
 }
 
@@ -152,7 +178,7 @@ bool Database::saveGeometry(const NoteData& n)
 
     q.prepare(
         "UPDATE notes SET "
-        "x=?,y=?,w=?,h=?,rolled_up=? "
+        "x=?,y=?,w=?,h=?,rolled_up=?,visible=?,children_visible=? "
         "WHERE id=?"
     );
 
@@ -161,8 +187,27 @@ bool Database::saveGeometry(const NoteData& n)
     q.addBindValue(n.width);
     q.addBindValue(n.height);
     q.addBindValue(n.rolledUp);
+    q.addBindValue(n.visible);
+    q.addBindValue(n.childrenVisible);
     q.addBindValue(n.id);
 
+    return executeWrite(q);
+}
+
+bool Database::setParent(int childId, int parentId)
+{
+    // Check both ends in the write itself, including changes made since the menu opened.
+    QSqlQuery q(db);
+    q.prepare(R"(
+        UPDATE notes SET parent_id=NULLIF(:parent,0)
+        WHERE id=:child AND (:parent=0 OR (
+            :parent<>:child AND parent_id IS NULL
+            AND EXISTS (SELECT 1 FROM notes WHERE id=:parent AND parent_id IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM notes WHERE parent_id=:child)
+        ))
+    )");
+    q.bindValue(":parent", parentId);
+    q.bindValue(":child", childId);
     return executeWrite(q);
 }
 

@@ -17,6 +17,10 @@ struct NoteData
     int height = 200;
     QString color = "#FFF59D";
 
+    int parentId = 0;
+    bool visible = true;
+    bool childrenVisible = true;
+
     bool matches(const QString &pattern) const
     {
         return title.contains(pattern, Qt::CaseInsensitive)
@@ -38,6 +42,7 @@ public:
     bool saveContent(const NoteData& n);
     bool saveGeometry(const NoteData& n);
 
+    bool setParent(int childId, int parentId);
     bool deleteNote(int id);
 
 private:

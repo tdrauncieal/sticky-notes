@@ -48,7 +48,20 @@ void NoteModel::setGeometry(const QRect& rect, bool rolledUp)
     note.y = rect.y();
     note.width = rect.width();
     note.height = rect.height();
+    const bool changed = note.rolledUp != rolledUp;
     note.rolledUp = rolledUp;
+    if (changed)
+        emit rollChanged();
+    geometryDirty = true;
+    save();
+}
+
+void NoteModel::setVisibility(bool visible, bool childrenVisible)
+{
+    if (note.visible == visible && note.childrenVisible == childrenVisible)
+        return;
+    note.visible = visible;
+    note.childrenVisible = childrenVisible;
     geometryDirty = true;
     save();
 }

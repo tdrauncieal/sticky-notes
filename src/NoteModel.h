@@ -14,6 +14,7 @@ public:
     void setColor(const QString& color);
     void setFavorite(bool favorite);
     void setGeometry(const QRect& rect, bool rolledUp);
+    void setVisibility(bool visible, bool childrenVisible);
     bool save();
     bool remove();
 
@@ -22,9 +23,11 @@ signals:
     void colorSelected(const QString& color);
     void colorChanged();
     void favoriteChanged();
+    void rollChanged();
     void saveFailed();
 
 private:
+    friend class NoteGroupManager;
     NoteData note;
     QTimer timer;
     bool dirty = false;

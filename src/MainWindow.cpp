@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "NoteGroupManager.h"
 #include "Database.h"
 #include "NoteWidget.h"
 #include "SearchDialog.h"
@@ -25,6 +26,8 @@
 
 MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
 {
+    groups = new NoteGroupManager(this);
+    connect(groups, &NoteGroupManager::createChild, this, &MainWindow::createAt);
     setWindowFlag(Qt::WindowStaysOnTopHint);
     scrollArea = new QScrollArea;
 
@@ -209,6 +212,7 @@ MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
 
     for (const auto& data : loadedNotes)
         addNote(data);
+    groups->sync();
     orderNotes();
 
     QSettings settings("sticky-notes", "sticky-notes");
@@ -231,14 +235,32 @@ MainWindow::~MainWindow()
 
 void MainWindow::createNote()
 {
+    createAt(0);
+}
+
+void MainWindow::createAt(int parentId)
+{
+    auto* parentNote = groups->window(parentId);
+    if (parentId && (!parentNote || parentNote->data().parentId))
+        return;
     NoteData data;
-    if (!newNoteColor.isEmpty())
+    data.parentId = parentId;
+    if (parentNote)
+        data.color = parentNote->data().color;
+    else if (!newNoteColor.isEmpty())
         data.color = newNoteColor;
     // SQLite assigns increasing IDs. Favorite sorting changes the panel order.
     const auto latest = std::max_element(notes.begin(), notes.end(), [](const Entry& a, const Entry& b) {
         return a.model->data().id < b.model->data().id;
     });
     auto* lastCreated = latest == notes.end() ? nullptr : latest->window;
+    if (parentNote) {
+        lastCreated = parentNote;
+        for (const auto& entry : notes)
+            if (entry.model->data().parentId == parentId &&
+                (lastCreated == parentNote || entry.window->id() > lastCreated->id()))
+                lastCreated = entry.window;
+    }
     QScreen* target = lastCreated ? lastCreated->screen() : QGuiApplication::screenAt(QCursor::pos());
     const QRect area = (target ? target : screen())->availableGeometry();
     const QSize requested = newNoteSize.isValid() ? newNoteSize : QSize(data.width, data.height);
@@ -288,8 +310,7 @@ void MainWindow::createNote()
     if (minimizePanel)
         showMinimized();
     newlyCreated = addNote(data);
-    newlyCreated->raise();
-    newlyCreated->activateWindow();
+    groups->activate(data.id);
 }
 
 NoteWidget* MainWindow::addNote(const NoteData& data)
@@ -304,12 +325,8 @@ NoteWidget* MainWindow::addNote(const NoteData& data)
     notes.push_back({model, window, preview});
     notesLayout->insertWidget(notesLayout->count() - 1, preview);
 
-    auto activate = [window] {
-        window->show();
-        window->raise();
-        window->activateWindow();
-    };
-    connect(preview, &EmbeddedNoteWidget::activated, window, activate);
+    groups->add(model, window);
+    connect(preview, &EmbeddedNoteWidget::activated, groups, &NoteGroupManager::activate);
     connect(window, &NoteView::noteDeleted, this, &MainWindow::onNoteDeleted);
     connect(preview, &NoteView::noteDeleted, this, &MainWindow::onNoteDeleted);
     connect(model, &NoteModel::favoriteChanged, this, &MainWindow::orderNotes);
@@ -325,8 +342,7 @@ NoteWidget* MainWindow::addNote(const NoteData& data)
     };
     connect(model, &NoteModel::contentChanged, preview, filter);
     filter();
-    window->show();
-    // Initial layout of restored windows must not change the session default.
+
     connect(window, &NoteWidget::expandedSizeChanged, this, [this](QSize size) {
         newNoteSize = size;
     });
@@ -354,14 +370,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 
 void MainWindow::showAllNotes()
 {
-    for (const auto& entry : notes)
-        entry.window->show();
+    groups->setAllVisible(true);
 }
 
 void MainWindow::hideAllNotes()
 {
-    for (const auto& entry : notes)
-        entry.window->hide();
+    groups->setAllVisible(false);
 }
 
 void MainWindow::searchNotes()
@@ -371,16 +385,7 @@ void MainWindow::searchNotes()
     for (const auto& entry : notes)
         snapshot.push_back(entry.model->data());
     dlg.setNotes(snapshot);
-    connect(&dlg, &SearchDialog::noteActivated, this, [this](int id) {
-        for (const auto& entry : notes) {
-            if (entry.model->data().id == id) {
-                entry.window->show();
-                entry.window->raise();
-                entry.window->activateWindow();
-                break;
-            }
-        }
-    });
+    connect(&dlg, &SearchDialog::noteActivated, groups, &NoteGroupManager::activate);
     dlg.exec();
 }
 
@@ -416,6 +421,7 @@ void MainWindow::onNoteDeleted(int id)
 
     const auto entry = *it;
     notes.erase(it);
+    groups->remove(id);
     notesLayout->removeWidget(entry.preview);
     entry.preview->hide();
     entry.window->hide();

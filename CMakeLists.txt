@@ -20,6 +20,8 @@ add_library(notes-core STATIC
     src/SearchResultWidget.h
     src/SearchResultWidget.cpp
     src/NoteView.h
+    src/NoteGroupManager.h
+    src/NoteGroupManager.cpp
     src/NoteModel.h
     src/NoteModel.cpp
     src/NoteView.cpp

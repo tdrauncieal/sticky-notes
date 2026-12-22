@@ -17,9 +17,13 @@ class NoteWidget : public NoteView
 public:
     explicit NoteWidget(NoteModel& model);
     void setRolledUp(bool rolledUp);
+    void setGroupButton(int count, bool expanded);
     bool save() { return model.save(); }
 
 signals:
+    void groupMenuRequested(QMenu* menu);
+    void toggleGroupRequested();
+    void hideRequested();
     void expandedSizeChanged(QSize size);
 
 protected:
@@ -42,6 +46,7 @@ private:
     void addNoteActions(QMenu& menu);
 
 private:
+    QPushButton *groupButton;
     QPushButton *rollButton;
     int expandedHeight = 0;
     QLabel *resizeHandle = nullptr;

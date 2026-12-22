@@ -13,6 +13,7 @@
 #include <QResizeEvent>
 #include <QLineEdit>
 #include <QPainterPath>
+#include <QPainter>
 #include <QRegion>
 #include <QApplication>
 #include <QClipboard>
@@ -28,6 +29,31 @@ NoteWidget::NoteWidget(NoteModel& source)
 
     setWindowTitle("Post-it");
     setAttribute(Qt::WA_TranslucentBackground);
+
+    groupButton = new QPushButton(handle);
+    groupButton->setObjectName("groupButton");
+    groupButton->setFixedHeight(20);
+    groupButton->hide();
+    QPixmap icon(32, 32);
+    icon.fill(Qt::transparent);
+    QPainter painter(&icon);
+    painter.setPen(QPen(groupButton->palette().buttonText().color(), 2));
+    painter.drawRect(3, 3, 19, 19);
+    painter.setCompositionMode(QPainter::CompositionMode_Clear);
+    painter.fillRect(10, 10, 19, 19, Qt::black);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    painter.drawRect(10, 10, 19, 19);
+    painter.end();
+    icon.setDevicePixelRatio(2);
+    groupButton->setIcon(QIcon(icon));
+    handleLayout->addWidget(groupButton);
+    connect(groupButton, &QPushButton::clicked, this, &NoteWidget::toggleGroupRequested);
+    groupButton->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(groupButton, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
+        QMenu menu(this);
+        emit groupMenuRequested(&menu);
+        menu.exec(groupButton->mapToGlobal(pos));
+    });
 
     rollButton = new QPushButton(handle);
     rollButton->setObjectName("rollButton");
@@ -112,10 +138,20 @@ NoteWidget::NoteWidget(NoteModel& source)
         this,
         [this]()
         {
-            save();
-            saveGeometry();
-            hide();
+            close();
         });
+}
+
+void NoteWidget::setGroupButton(int count, bool expanded)
+{
+    groupButton->setVisible(count > 0);
+    if (!count)
+        return;
+    groupButton->setText(QString::number(count));
+    groupButton->setFixedWidth(24 + groupButton->fontMetrics().horizontalAdvance(groupButton->text()));
+    const QString label = expanded ? "Hide subnotes" : "Show subnotes";
+    groupButton->setAccessibleName(label);
+    groupButton->setToolTip(label + " · Right-click to manage");
 }
 
 void NoteWidget::setRolledUp(bool rolledUp)
@@ -155,6 +191,7 @@ void NoteWidget::closeEvent(QCloseEvent *event)
 {
     save();
     saveGeometry();
+    emit hideRequested();
     QWidget::closeEvent(event);
 }
 
@@ -435,6 +472,8 @@ QAction* NoteWidget::addAction(
 
 void NoteWidget::addNoteActions(QMenu& menu)
 {
+    emit groupMenuRequested(&menu);
+    menu.addSeparator();
     auto *colorMenu =
         menu.addMenu("Color");
 

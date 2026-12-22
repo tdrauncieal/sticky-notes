@@ -1,5 +1,6 @@
 #include "EmbeddedNoteWidget.h"
 #include "MainWindow.h"
+#include "NoteGroupManager.h"
 #include "NoteWidget.h"
 #include "SearchDialog.h"
 
@@ -32,6 +33,134 @@ private slots:
     void cleanup()
     {
         QVERIFY(QSqlQuery().exec("DELETE FROM notes"));
+    }
+
+    void subnoteMenuAndVisibility()
+    {
+        const int parent = db.createNote(NoteData{.color = "#90CAF9"});
+        const int existing = db.createNote();
+        QVERIFY(parent && existing);
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        int created = 0;
+        {
+            MainWindow panel(rows);
+            auto* groups = panel.findChild<NoteGroupManager*>();
+            QVERIFY(groups);
+            auto* root = groups->window(parent);
+            auto* count = root->findChild<QPushButton*>("groupButton");
+            QVERIFY(count && count->isHidden());
+            root->resize(325, 221);
+            QMenu menu;
+            root->groupMenuRequested(&menu);
+            QCOMPARE(menu.actions().first()->text(), "New subnote");
+            menu.actions().first()->trigger();
+            QVERIFY(db.loadNotes(rows));
+            QCOMPARE(rows.size(), 3u);
+            const auto& child = rows.back();
+            created = child.id;
+            QCOMPARE(child.parentId, parent);
+            QCOMPARE(child.color, root->data().color);
+            QCOMPARE(QSize(child.width, child.height), QSize(325, 221));
+            QVERIFY(count->isVisible());
+            QCOMPARE(count->text(), "1");
+
+            QMenu link;
+            root->groupMenuRequested(&link);
+            auto* candidates = link.actions().at(1)->menu();
+            QVERIFY(candidates);
+            QCOMPARE(candidates->actions().size(), 1);
+            candidates->actions().first()->trigger();
+            QCOMPARE(count->text(), "2");
+            auto* first = groups->window(existing);
+            auto* second = groups->window(created);
+            QCOMPARE(first->data().parentId, parent);
+            first->close();
+            root->setRolledUp(true);
+            QVERIFY(second->isHidden());
+            root->setRolledUp(false);
+            QVERIFY(second->isVisible());
+            QVERIFY(first->isHidden());
+            root->close();
+            QVERIFY(second->isHidden());
+            groups->activate(parent);
+            QVERIFY(second->isVisible());
+            QVERIFY(first->isHidden());
+            count->click();
+            QVERIFY(second->isHidden());
+            QVERIFY(db.loadNotes(rows));
+        }
+        MainWindow restored(rows);
+        auto* groups = restored.findChild<NoteGroupManager*>();
+        auto* root = groups->window(parent);
+        auto* first = groups->window(existing);
+        auto* second = groups->window(created);
+        QVERIFY(root->isVisible() && first->isHidden() && second->isHidden());
+        auto* count = root->findChild<QPushButton*>("groupButton");
+        count->click();
+        QVERIFY(second->isVisible() && first->isHidden());
+        root->setRolledUp(true);
+        groups->activate(existing);
+        QVERIFY(first->isVisible() && !root->data().rolledUp);
+        QMenu unlink;
+        first->groupMenuRequested(&unlink);
+        QCOMPARE(unlink.actions().size(), 2);
+        QCOMPARE(unlink.actions().last()->text(), "Unlink from parent");
+        unlink.actions().last()->trigger();
+        QCOMPARE(first->data().parentId, 0);
+        QCOMPARE(count->text(), "1");
+        second->close();
+        QVERIFY(second->isHidden());
+        count->click();
+        QVERIFY(second->isVisible());
+        QVERIFY(groups->setParent(created, 0));
+        QVERIFY(count->isHidden());
+        QVERIFY(db.loadNotes(rows));
+        for (const auto& row : rows)
+            QCOMPARE(row.parentId, 0);
+    }
+
+    void subnoteConstraintsAndParentDeletion()
+    {
+        const int root = db.createNote();
+        const int child = db.createNote(NoteData{.parentId = root});
+        const int other = db.createNote();
+        QVERIFY(root && child && other);
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        MainWindow panel(rows);
+        auto* groups = panel.findChild<NoteGroupManager*>();
+        QVERIFY(!groups->setParent(root, root));
+        QVERIFY(!groups->setParent(root, other));
+        QVERIFY(!groups->setParent(other, child));
+        QVERIFY(!groups->setParent(child, other));
+        QVERIFY(!db.setParent(other, child));
+        QVERIFY(!db.setParent(root, other));
+        QVERIFY(!db.createNote(NoteData{.parentId = child}));
+        QVERIFY(QSqlQuery().exec("PRAGMA query_only=ON"));
+        const bool detached = groups->setParent(child, 0);
+        QVERIFY(QSqlQuery().exec("PRAGMA query_only=OFF"));
+        QVERIFY(!detached);
+        auto* sub = groups->window(child);
+        QCOMPARE(sub->data().parentId, root);
+        sub->findChild<QTextEdit*>()->setPlainText("Content preserved");
+        QVERIFY(sub->save());
+        groups->window(root)->setRolledUp(true);
+        QVERIFY(sub->isHidden());
+        QTimer::singleShot(0, [] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            box->button(QMessageBox::Yes)->click();
+        });
+        groups->window(root)->deleteNote();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!groups->window(root));
+        QVERIFY(sub->isVisible());
+        QCOMPARE(sub->data().parentId, 0);
+        QVERIFY(db.loadNotes(rows));
+        QCOMPARE(rows.size(), 2u);
+        QCOMPARE(rows.front().parentId, 0);
+        QCOMPARE(rows.front().text, "Content preserved");
     }
 
     void retryFailedSave()
