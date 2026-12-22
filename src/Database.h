@@ -21,11 +21,7 @@ struct NoteData
     bool visible = true;
     bool childrenVisible = true;
 
-    bool matches(const QString &pattern) const
-    {
-        return title.contains(pattern, Qt::CaseInsensitive)
-            || text.contains(pattern, Qt::CaseInsensitive);
-    }
+    bool matches(const QString &pattern) const;
 };
 
 class Database

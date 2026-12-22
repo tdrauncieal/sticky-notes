@@ -11,6 +11,10 @@ qt_standard_project_setup()
 add_library(notes-core STATIC
     src/MainWindow.cpp
     src/MainWindow.h
+    src/Markdown.cpp
+    src/Markdown.h
+    src/MarkdownEditor.cpp
+    src/MarkdownEditor.h
     src/NoteWidget.cpp
     src/NoteWidget.h
     src/Database.cpp

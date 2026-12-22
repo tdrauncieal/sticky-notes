@@ -1,4 +1,5 @@
 #include "NoteWidget.h"
+#include "MarkdownEditor.h"
 
 #include <QTextEdit>
 #include <QVBoxLayout>
@@ -15,8 +16,6 @@
 #include <QPainterPath>
 #include <QPainter>
 #include <QRegion>
-#include <QApplication>
-#include <QClipboard>
 
 NoteWidget::NoteWidget(NoteModel& source)
     : NoteView(source)
@@ -72,22 +71,20 @@ NoteWidget::NoteWidget(NoteModel& source)
     handle->installEventFilter(this);
     editor->installEventFilter(this);
 
+    editor->setPlainText(data().text);
+    auto* markdown = new MarkdownEditor(editor);
     editor->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(
         editor,
         &QTextEdit::customContextMenuRequested,
         this,
-        [this](const QPoint &pos)
+        [this, markdown](const QPoint &pos)
         {
             auto *menu =
                 editor->createStandardContextMenu();
 
-            auto *plainPaste = menu->addAction("Paste Without Formatting");
-            connect(plainPaste, &QAction::triggered, this, [this]() {
-                const QClipboard *clipboard = QApplication::clipboard();
-                editor->insertPlainText(clipboard->text());
-            });
-
+            menu->addSeparator();
+            markdown->addActions(menu);
             menu->addSeparator();
             auto *noteMenu = menu->addMenu("Note actions");
 
@@ -115,7 +112,6 @@ NoteWidget::NoteWidget(NoteModel& source)
         }
     )");
 
-    editor->setPlainText(data().text);
     updateColorTheme();
     auto edit = [this] { model.edit(titleEdit->text(), editor->toPlainText()); };
     connect(titleEdit, &QLineEdit::textChanged, this, edit);

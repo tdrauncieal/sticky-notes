@@ -1,8 +1,10 @@
 #include "SearchDialog.h"
 #include "SearchResultWidget.h"
+#include "Markdown.h"
 
 #include <QLineEdit>
 #include <QHash>
+#include <QTextDocument>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QVBoxLayout>
@@ -81,9 +83,7 @@ void SearchDialog::filter()
         if (note.parentId)
             title = parents.value(note.parentId) + " › " + title;
 
-        QString preview =
-            note.text
-                .simplified();
+        QString preview = Markdown::plainText(note.text).simplified();
 
         if (preview.length() > 80)
         {
@@ -108,7 +108,7 @@ void SearchDialog::filter()
 
         if (!preview.isEmpty())
         {
-            item->setToolTip(preview);
+            item->setToolTip(Qt::convertFromPlainText(preview));
         }
 
         results->addItem(item);

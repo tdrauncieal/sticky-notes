@@ -1,5 +1,9 @@
 #include "EmbeddedNoteWidget.h"
 #include "MainWindow.h"
+#include "Markdown.h"
+#include "MarkdownEditor.h"
+#include <QClipboard>
+#include <QScrollBar>
 #include "NoteGroupManager.h"
 #include "NoteWidget.h"
 #include "SearchDialog.h"
@@ -34,6 +38,147 @@ private slots:
     void cleanup()
     {
         QVERIFY(QSqlQuery().exec("DELETE FROM notes"));
+    }
+
+    void markdownSyntax()
+    {
+        const QString source = "***Very good*** __blue__ ~~end~~ ==sun== `**literal**`";
+        const auto parsed = Markdown::parse(source);
+        QCOMPARE(parsed.text, "Very good blue end sun **literal**");
+        QTextDocument doc;
+        Markdown::render(&doc, parsed);
+        auto style = [&doc](const QString& word) { return doc.find(word).charFormat(); };
+        QCOMPARE(style("Very").fontWeight(), int(QFont::Bold));
+        QVERIFY(style("Very").fontItalic());
+        QVERIFY(style("blue").fontUnderline());
+        QVERIFY(style("end").fontStrikeOut());
+        QVERIFY(style("sun").background().style() != Qt::NoBrush);
+        QVERIFY(style("literal").fontFixedPitch());
+        QCOMPARE(Markdown::plainText("**bold and *italic***"), "bold and italic");
+        QCOMPARE(Markdown::plainText("\\*text literal\\*"), "*text literal*");
+        QCOMPARE(Markdown::plainText("**pending\n\n  * list\n"), "**pending\n\n  * list\n");
+        QCOMPARE(Markdown::plainText("<b>text</b>"), "<b>text</b>");
+        QCOMPARE(Markdown::plainText("==day==  **😊**"), "day  😊");
+    }
+
+    void markdownFocusAndStorage()
+    {
+        NoteData data;
+        data.id = db.createNote();
+        data.text = "Buy **milk**\n\n  coffee";
+        NoteModel model(data, this);
+        NoteWidget window(model);
+        EmbeddedNoteWidget preview(model);
+        auto* edit = window.findChild<QTextEdit*>();
+        auto* reading = edit->findChild<QTextEdit*>("markdownReading");
+        auto* title = window.findChild<QLineEdit*>();
+        QVERIFY(reading);
+        window.show();
+        window.activateWindow();
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        QVERIFY(reading->isHidden());
+        QCOMPARE(edit->toPlainText(), data.text);
+        edit->moveCursor(QTextCursor::End);
+        edit->insertPlainText(" ==today==");
+        const auto pos = edit->textCursor().position();
+        title->setFocus();
+        QTRY_VERIFY(reading->isVisible());
+        QCOMPARE(reading->toPlainText(), "Buy milk\n\n  coffee today");
+        QCOMPARE(preview.findChild<QTextEdit*>()->toPlainText(), reading->toPlainText());
+        QVERIFY(model.data().matches("buy milk"));
+        QVERIFY(model.data().matches("**milk**"));
+        QVERIFY(model.save());
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        QCOMPARE(rows.front().text, data.text + " ==today==");
+        edit->setFocus();
+        QCOMPARE(edit->textCursor().position(), pos);
+        edit->undo();
+        QCOMPARE(edit->toPlainText(), data.text);
+        edit->redo();
+        QCOMPARE(edit->toPlainText(), rows.front().text);
+        title->setFocus();
+        QTest::mouseClick(reading->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(8, 8));
+        QTRY_VERIFY(edit->hasFocus());
+        QVERIFY(reading->isHidden());
+    }
+
+    void markdownClipboardAndScroll()
+    {
+        QTextEdit edit;
+        MarkdownEditor editor(&edit);
+        edit.resize(260, 130);
+        edit.show();
+        edit.activateWindow();
+        edit.setFocus();
+        QTRY_VERIFY(edit.hasFocus());
+        edit.setPlainText("**one** and `**two**`");
+        edit.selectAll();
+        QMenu menu;
+        editor.addActions(&menu);
+        QVERIFY(menu.actions().first()->menu());
+        QCOMPARE(menu.actions().first()->menu()->actions().size(), 7);
+        auto* clipboard = QApplication::clipboard();
+        edit.copy();
+        QCOMPARE(clipboard->text(), edit.toPlainText());
+        menu.actions().at(1)->trigger();
+        QCOMPARE(clipboard->text(), "one and **two**");
+        clipboard->setText("==text==");
+        menu.actions().at(2)->trigger();
+        QCOMPARE(edit.toPlainText(), "text");
+        edit.selectAll();
+        edit.paste();
+        QCOMPARE(edit.toPlainText(), "==text==");
+        edit.setPlainText(QString("**line**\n").repeated(100));
+        edit.verticalScrollBar()->setValue(160);
+        const int scroll = edit.verticalScrollBar()->value();
+        QVERIFY(scroll > 0);
+        edit.clearFocus();
+        auto* reading = edit.findChild<QTextEdit*>("markdownReading");
+        QVERIFY(reading && reading->isVisible());
+        QCOMPARE(reading->verticalScrollBar()->value(), scroll);
+        edit.setFocus();
+        QCOMPARE(edit.verticalScrollBar()->value(), scroll);
+    }
+
+    void markdownShortcuts()
+    {
+        NoteData data;
+        data.id = db.createNote();
+        NoteModel model(data, this);
+        NoteWidget window(model);
+        auto* edit = window.findChild<QTextEdit*>();
+        window.show();
+        window.activateWindow();
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        edit->setPlainText("text");
+        edit->selectAll();
+        QTest::keyClick(edit, Qt::Key_B, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), "**text**");
+        QTest::keyClick(edit, Qt::Key_I, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), "***text***");
+        QTest::keyClick(edit, Qt::Key_B, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), "*text*");
+        QTest::keyClick(edit, Qt::Key_U, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), "__*text*__");
+        QTest::keyClick(edit, Qt::Key_Backslash, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), "text");
+        QTest::keyClick(edit, Qt::Key_H, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(edit->toPlainText(), "==text==");
+        QTest::keyClick(edit, Qt::Key_H, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(edit->toPlainText(), "text");
+        edit->setPlainText("one\n\ntwo");
+        edit->selectAll();
+        QTest::keyClick(edit, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(edit->toPlainText(), "~~one~~\n\n~~two~~");
+        edit->undo();
+        QCOMPARE(edit->toPlainText(), "one\n\ntwo");
+        edit->clear();
+        QTest::keyClick(edit, Qt::Key_E, Qt::ControlModifier);
+        QTest::keyClicks(edit, "code");
+        QCOMPARE(edit->toPlainText(), "`code`");
     }
 
     void panelHierarchy()
@@ -104,7 +249,7 @@ private slots:
         QVERIFY(db.loadNotes(rows));
         rows[0].title = "Project";
         rows[1].title = "Trips";
-        rows[1].text = "one\ntwo\nthree\nTickets";
+        rows[1].text = "one\ntwo\nthree\nBuy **Tickets**";
         MainWindow panel(rows);
         panel.show();
         QMap<int, EmbeddedNoteWidget*> previews;
@@ -113,7 +258,7 @@ private slots:
         auto* toggle = previews[parent]->findChild<QPushButton*>("panelGroupButton");
         toggle->click();
         auto* search = panel.findChild<QLineEdit*>();
-        search->setText("tickets");
+        search->setText("buy tickets");
         QVERIFY(previews[parent]->isVisible());
         QVERIFY(previews[child]->isVisible());
         QVERIFY(previews[sibling]->isHidden());
@@ -132,12 +277,13 @@ private slots:
 
         SearchDialog dialog;
         dialog.setNotes(rows);
-        dialog.findChild<QLineEdit*>()->setText("tickets");
+        dialog.findChild<QLineEdit*>()->setText("buy tickets");
         auto* list = dialog.findChild<QListWidget*>();
         QCOMPARE(list->count(), 1);
         auto* result = list->itemWidget(list->item(0));
         QVERIFY(result);
         QCOMPARE(result->findChild<QLabel*>()->text(), "Project › Trips");
+        QCOMPARE(result->findChildren<QLabel*>().last()->text(), "one two three Buy Tickets");
     }
 
     void subnoteMenuAndVisibility()
@@ -459,6 +605,64 @@ private slots:
         QCOMPARE(window.size(), original);
         QTest::mouseDClick(title, Qt::LeftButton);
         QVERIFY(!title->isReadOnly());
+    }
+
+    void restoreStackingOrder()
+    {
+        // The offscreen platform exposes Qt raise requests but has no window manager.
+        struct StackObserver : QObject {
+            QList<int> order;
+            bool eventFilter(QObject* obj, QEvent* event) override
+            {
+                if (event->type() == QEvent::ZOrderChange) {
+                    const int id = static_cast<NoteWidget*>(obj)->id();
+                    order.removeOne(id);
+                    order.append(id);
+                }
+                return false;
+            }
+        } stack;
+        const int older = db.createNote();
+        const int root = db.createNote();
+        const int newer = db.createNote(NoteData{.parentId = root});
+        const int separate = db.createNote();
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        MainWindow panel(rows);
+        auto* groups = panel.findChild<NoteGroupManager*>();
+        for (const auto& row : rows)
+            groups->window(row.id)->installEventFilter(&stack);
+        QVERIFY(groups->setParent(older, root));
+        auto* parent = groups->window(root);
+        auto* toggle = parent->findChild<QPushButton*>("groupButton");
+        groups->activate(older);
+        QCoreApplication::processEvents();
+        toggle->click();
+        QVERIFY(groups->window(older)->isHidden());
+        stack.order.clear();
+        toggle->click();
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({root, newer, separate, older}));
+
+        auto* title = groups->window(newer)->findChild<QLineEdit*>();
+        QTest::mouseClick(title, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        parent->setRolledUp(true);
+        stack.order.clear();
+        parent->setRolledUp(false);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({root, separate, older, newer}));
+
+        parent->close();
+        stack.order.clear();
+        groups->activate(root);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
+        groups->setAllVisible(false);
+        stack.order.clear();
+        groups->setAllVisible(true);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
     }
 
     void rollAll()

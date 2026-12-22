@@ -1,14 +1,27 @@
 #include "NoteGroupManager.h"
 #include "NoteWidget.h"
 
+#include <QApplication>
+#include <QEvent>
+#include <QScopedValueRollback>
 #include <QMenu>
 #include <QSet>
 #include <QMessageBox>
+
+NoteGroupManager::NoteGroupManager(QObject* parent)
+    : QObject(parent)
+{
+    qApp->installEventFilter(this);
+    pendingRestore.setSingleShot(true);
+    connect(&pendingRestore, &QTimer::timeout, this, &NoteGroupManager::restoreStack);
+}
 
 void NoteGroupManager::add(NoteModel* model, NoteWidget* window)
 {
     const int id = window->id();
     entries.insert(id, {model, window});
+    stackingOrder.append(id);
+    window->setAttribute(Qt::WA_ShowWithoutActivating);
     connect(model, &NoteModel::rollChanged, this, &NoteGroupManager::sync);
     connect(window, &NoteWidget::hideRequested, this, [this, model] {
         model->setVisibility(false, model->data().childrenVisible);
@@ -22,6 +35,7 @@ void NoteGroupManager::add(NoteModel* model, NoteWidget* window)
 
 void NoteGroupManager::remove(int id)
 {
+    stackingOrder.removeOne(id);
     entries.remove(id);
     // SQLite has already detached the children via ON DELETE SET NULL.
     for (const auto& item : entries)
@@ -49,12 +63,79 @@ bool NoteGroupManager::setParent(int child, int parent)
         return false;
     entries[child].model->note.parentId = parent;
     sync();
+    if (parent)
+        restoreStack();
     emit hierarchyChanged();
     return true;
 }
 
+bool NoteGroupManager::eventFilter(QObject* watched, QEvent* event)
+{
+    // WindowActivate is also posted when Qt maps hidden windows. Only
+    // explicit raises and clicks (including clicks in the editor) imply intent.
+    if (restoring || (event->type() != QEvent::MouseButtonPress &&
+                      event->type() != QEvent::ZOrderChange))
+        return false;
+
+    auto* widget = qobject_cast<QWidget*>(watched);
+    if (!widget)
+        return false;
+    const bool click = event->type() == QEvent::MouseButtonPress;
+    auto* note = qobject_cast<NoteWidget*>(click ? widget->window() : widget);
+    if (note && note->isVisible() && window(note->id()) == note) {
+        rememberActivation(note->id());
+    }
+    return false;
+}
+
+void NoteGroupManager::rememberActivation(int id)
+{
+    // A parent brings its family forward without changing the sibling order.
+    QScopedValueRollback guard(restoring, true);
+    QList<int> children;
+    stackingOrder.removeIf([&](int other) {
+        if (other == id)
+            return true;
+        if (window(other)->data().parentId != id)
+            return false;
+        children.append(other);
+        return true;
+    });
+    stackingOrder.append(id);
+    stackingOrder.append(children);
+    for (int child : children)
+        if (window(child)->isVisible())
+            window(child)->raise();
+}
+
+void NoteGroupManager::restoreStack()
+{
+    QScopedValueRollback guard(restoring, true);
+    // A pre-existing note can be linked to a newer parent. Place that
+    // parent below its first child without reordering unrelated siblings.
+    QSet<int> placed;
+    QList<int> ordered;
+    for (int id : stackingOrder) {
+        const int parent = window(id)->data().parentId;
+        if (parent && !placed.contains(parent)) {
+            ordered.append(parent);
+            placed.insert(parent);
+        }
+        if (!placed.contains(id)) {
+            ordered.append(id);
+            placed.insert(id);
+        }
+    }
+    stackingOrder = ordered;
+    for (int id : stackingOrder)
+        if (window(id)->isVisible())
+            window(id)->raise();
+}
+
 void NoteGroupManager::sync()
 {
+    QScopedValueRollback guard(restoring, true);
+    bool shown = false;
     QMap<int, int> counts;
     QSet<int> withVisibleChildren;
     for (const auto& item : entries) {
@@ -75,9 +156,13 @@ void NoteGroupManager::sync()
         }
         const bool expanded = data.childrenVisible && !data.rolledUp && withVisibleChildren.contains(data.id);
         item.window->setGroupButton(counts.value(data.id), expanded);
-        if (item.window->isVisible() != visible)
+        if (item.window->isVisible() != visible) {
             item.window->setVisible(visible);
+            shown |= visible;
+        }
     }
+    if (shown)
+        pendingRestore.start(0);
 }
 
 void NoteGroupManager::toggle(int id)

@@ -1,4 +1,5 @@
 #include "EmbeddedNoteWidget.h"
+#include "Markdown.h"
 
 #include <QLineEdit>
 #include <QTextEdit>
@@ -123,7 +124,7 @@ void EmbeddedNoteWidget::updatePreview()
         if (end < 0)
             break;
     }
-    editor->setPlainText(end < 0 ? text : text.left(end) + "\n...");
+    Markdown::render(editor->document(), Markdown::parse(end < 0 ? text : text.left(end) + "\n..."));
 }
 
 void EmbeddedNoteWidget::mouseDoubleClickEvent(

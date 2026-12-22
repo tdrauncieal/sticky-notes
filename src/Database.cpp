@@ -1,10 +1,18 @@
 #include "Database.h"
+#include "Markdown.h"
 
 #include <QSqlQuery>
 #include <QSqlRecord>
 #include <QSqlError>
 #include <QDir>
 #include <QStandardPaths>
+
+bool NoteData::matches(const QString& pattern) const
+{
+    return title.contains(pattern, Qt::CaseInsensitive)
+        || text.contains(pattern, Qt::CaseInsensitive)
+        || Markdown::plainText(text).contains(pattern, Qt::CaseInsensitive);
+}
 
 Database::Database()
 {
