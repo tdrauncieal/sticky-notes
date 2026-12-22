@@ -5,6 +5,7 @@
 #include <QPoint>
 #include <QSize>
 
+class QPushButton;
 class QTextEdit;
 class QWidget;
 class QLabel;
@@ -15,7 +16,11 @@ class NoteWidget : public NoteView
 
 public:
     explicit NoteWidget(NoteModel& model);
+    void setRolledUp(bool rolledUp);
     bool save() { return model.save(); }
+
+signals:
+    void expandedSizeChanged(QSize size);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -26,6 +31,7 @@ protected:
     void saveGeometry();
 
 private:
+    void applyRollState(bool rolledUp);
     bool handleTitleEvent(QEvent *event);
     bool handleDragEvent(QEvent *event);
     bool handleResizeEvent(QEvent *event);
@@ -36,7 +42,9 @@ private:
     void addNoteActions(QMenu& menu);
 
 private:
-    QLabel *resizeHandle;
+    QPushButton *rollButton;
+    int expandedHeight = 0;
+    QLabel *resizeHandle = nullptr;
     QLabel *cornerSpacer;
 
     QPoint dragPosition;

@@ -10,6 +10,7 @@ struct NoteData
     QString title;
     QString text;
     bool favorite = false;
+    bool rolledUp = false;
     int x = 100;
     int y = 100;
     int width = 250;
@@ -32,7 +33,7 @@ public:
 
     bool loadNotes(std::vector<NoteData>& notes);
 
-    int createNote();
+    int createNote(const NoteData& data = {});
 
     bool saveContent(const NoteData& n);
     bool saveGeometry(const NoteData& n);

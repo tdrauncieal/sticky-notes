@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QCloseEvent>
 #include <vector>
 
@@ -22,6 +23,7 @@ public:
     bool isInitiallyVisible() const;
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private slots:
@@ -38,9 +40,13 @@ private:
         NoteWidget* window;
         EmbeddedNoteWidget* preview;
     };
-    void addNote(const NoteData& data);
+    NoteWidget* addNote(const NoteData& data);
     void orderNotes();
     void saveSettings();
+    QPointer<NoteWidget> newlyCreated;
+    QString newNoteColor;
+    QSize newNoteSize;
+    QPoint cascadeStep{28, 28};
     std::vector<Entry> notes;
     QSystemTrayIcon* trayIcon;
     QLineEdit* searchEdit;

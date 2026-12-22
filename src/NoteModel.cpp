@@ -22,6 +22,8 @@ void NoteModel::edit(const QString& title, const QString& text)
 
 void NoteModel::setColor(const QString& color)
 {
+    // Re-selecting the current color also sets the default for new notes.
+    emit colorSelected(color);
     if (note.color == color)
         return;
     note.color = color;
@@ -40,12 +42,13 @@ void NoteModel::setFavorite(bool favorite)
     save();
 }
 
-void NoteModel::setGeometry(const QRect& rect)
+void NoteModel::setGeometry(const QRect& rect, bool rolledUp)
 {
     note.x = rect.x();
     note.y = rect.y();
     note.width = rect.width();
     note.height = rect.height();
+    note.rolledUp = rolledUp;
     geometryDirty = true;
     save();
 }

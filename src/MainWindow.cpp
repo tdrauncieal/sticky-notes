@@ -17,12 +17,15 @@
 #include <QVBoxLayout>
 #include <QScrollArea>
 #include <QSettings>
+#include <QScreen>
+#include <QCursor>
 #include <QPushButton>
 
 #include <algorithm>
 
 MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
 {
+    setWindowFlag(Qt::WindowStaysOnTopHint);
     scrollArea = new QScrollArea;
 
     notesContainer =
@@ -127,6 +130,16 @@ MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
 
     trayMenu->addSeparator();
 
+    trayMenu->addAction("Roll up all", this, [this] {
+        for (const auto& entry : notes)
+            entry.window->setRolledUp(true);
+    });
+    trayMenu->addAction("Expand all", this, [this] {
+        for (const auto& entry : notes)
+            entry.window->setRolledUp(false);
+    });
+    trayMenu->addSeparator();
+
     auto *quitAction =
         trayMenu->addAction("Quit");
 
@@ -219,22 +232,77 @@ MainWindow::~MainWindow()
 void MainWindow::createNote()
 {
     NoteData data;
-    data.id = Database::instance().createNote();
+    if (!newNoteColor.isEmpty())
+        data.color = newNoteColor;
+    // SQLite assigns increasing IDs. Favorite sorting changes the panel order.
+    const auto latest = std::max_element(notes.begin(), notes.end(), [](const Entry& a, const Entry& b) {
+        return a.model->data().id < b.model->data().id;
+    });
+    auto* lastCreated = latest == notes.end() ? nullptr : latest->window;
+    QScreen* target = lastCreated ? lastCreated->screen() : QGuiApplication::screenAt(QCursor::pos());
+    const QRect area = (target ? target : screen())->availableGeometry();
+    const QSize requested = newNoteSize.isValid() ? newNoteSize : QSize(data.width, data.height);
+    const QSize size = requested.boundedTo(area.size());
+    QPoint origin = area.topLeft() + QPoint(data.x, data.y);
+    if (lastCreated) {
+        origin = lastCreated->pos();
+        const QRect next(origin + cascadeStep, size);
+        if (next.left() < area.left() || next.right() > area.right())
+            cascadeStep.rx() *= -1;
+        if (next.top() < area.top() || next.bottom() > area.bottom())
+            cascadeStep.ry() *= -1;
+        origin += cascadeStep;
+    }
+
+    origin.setX(qBound(area.left(), origin.x(), area.right() - size.width() + 1));
+    origin.setY(qBound(area.top(), origin.y(), area.bottom() - size.height() + 1));
+    QRect placement(origin, size);
+    bool minimizePanel = false;
+    if (isVisible() && !isMinimized() && placement.intersects(frameGeometry())) {
+        // Try the nearest side of the panel before minimizing it.
+        const QRect panel = frameGeometry();
+        QRect best;
+        for (const auto& point : {
+                 QPoint(panel.right() + 1, origin.y()), QPoint(panel.left() - size.width(), origin.y()),
+                 QPoint(origin.x(), panel.bottom() + 1), QPoint(origin.x(), panel.top() - size.height())}) {
+            const QRect candidate(point, size);
+            if (area.contains(candidate) &&
+                (best.isNull() || (point - origin).manhattanLength() < (best.topLeft() - origin).manhattanLength()))
+                best = candidate;
+        }
+        if (best.isValid())
+            placement = best;
+        else
+            minimizePanel = true;
+    }
+
+    data.x = placement.x();
+    data.y = placement.y();
+    data.width = size.width();
+    data.height = size.height();
+    data.id = Database::instance().createNote(data);
     if (!data.id) {
         QMessageBox::warning(this, "Create", "Could not create the note.");
         return;
     }
-    addNote(data);
+    if (minimizePanel)
+        showMinimized();
+    newlyCreated = addNote(data);
+    newlyCreated->raise();
+    newlyCreated->activateWindow();
 }
 
-void MainWindow::addNote(const NoteData& data)
+NoteWidget* MainWindow::addNote(const NoteData& data)
 {
     auto* model = new NoteModel(data, this);
     auto* window = new NoteWidget(*model);
+    window->installEventFilter(this);
+    connect(model, &NoteModel::colorSelected, this, [this](const QString& color) {
+        newNoteColor = color;
+    });
     auto* preview = new EmbeddedNoteWidget(*model);
     notes.push_back({model, window, preview});
     notesLayout->insertWidget(notesLayout->count() - 1, preview);
-    window->setGeometry(data.x, data.y, data.width, data.height);
 
     auto activate = [window] {
         window->show();
@@ -258,6 +326,30 @@ void MainWindow::addNote(const NoteData& data)
     connect(model, &NoteModel::contentChanged, preview, filter);
     filter();
     window->show();
+    // Initial layout of restored windows must not change the session default.
+    connect(window, &NoteWidget::expandedSizeChanged, this, [this](QSize size) {
+        newNoteSize = size;
+    });
+    return window;
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    // Give a new note priority until the user leaves it. Show events may
+    // already have queued a panel raise before addNote returned.
+    if (watched == newlyCreated && (event->type() == QEvent::WindowDeactivate ||
+                                   event->type() == QEvent::Hide))
+        newlyCreated.clear();
+
+    if ((event->type() == QEvent::Show || event->type() == QEvent::WindowActivate ||
+         event->type() == QEvent::ZOrderChange) &&
+        qobject_cast<NoteWidget*>(watched) && isVisible() && !isMinimized()) {
+        QTimer::singleShot(0, this, [this] {
+            if (!newlyCreated && isVisible() && !isMinimized())
+                raise();
+        });
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::showAllNotes()

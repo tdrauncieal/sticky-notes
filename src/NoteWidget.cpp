@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QWidget>
 #include <QPushButton>
+#include <QWheelEvent>
 #include <QMenu>
 #include <QContextMenuEvent>
 #include <QLabel>
@@ -20,13 +21,21 @@ NoteWidget::NoteWidget(NoteModel& source)
     : NoteView(source)
 {
     setWindowFlags(
-        Qt::Window |
+        Qt::Tool |
         Qt::FramelessWindowHint |
         Qt::WindowStaysOnTopHint
     );
 
     setWindowTitle("Post-it");
     setAttribute(Qt::WA_TranslucentBackground);
+
+    rollButton = new QPushButton(handle);
+    rollButton->setObjectName("rollButton");
+    rollButton->setFixedSize(20, 20);
+    handleLayout->addWidget(rollButton);
+    connect(rollButton, &QPushButton::clicked, this, [this] {
+        setRolledUp(!data().rolledUp);
+    });
 
     auto *closeButton = new QPushButton("×");
     closeButton->setFixedSize(20, 20);
@@ -95,6 +104,9 @@ NoteWidget::NoteWidget(NoteModel& source)
     resizeHandle->raise();
     resizeHandle->installEventFilter(this);
 
+    setGeometry(data().x, data().y, data().width, data().height);
+    applyRollState(data().rolledUp);
+
     connect(closeButton,
         &QPushButton::clicked,
         this,
@@ -104,6 +116,39 @@ NoteWidget::NoteWidget(NoteModel& source)
             saveGeometry();
             hide();
         });
+}
+
+void NoteWidget::setRolledUp(bool rolledUp)
+{
+    if (rolledUp == data().rolledUp)
+        return;
+
+    applyRollState(rolledUp);
+    saveGeometry();
+}
+
+void NoteWidget::applyRollState(bool rolledUp)
+{
+    if (rolledUp) {
+        expandedHeight = height();
+        editor->hide();
+        resizeHandle->hide();
+        setFixedHeight(handle->height());
+    } else if (expandedHeight > 0) {
+        setMaximumHeight(QWIDGETSIZE_MAX);
+        setMinimumHeight(0);
+        editor->show();
+        resizeHandle->show();
+        resize(width(), expandedHeight);
+        expandedHeight = 0;
+        emit expandedSizeChanged(size());
+    }
+
+    rollButton->setText(rolledUp ? "▾" : "▴");
+    rollButton->setAccessibleName(rolledUp ? "Expand note" : "Roll up note");
+    rollButton->setToolTip(rolledUp
+        ? "Expand note (scroll down over the title)"
+        : "Roll up note (scroll up over the title)");
 }
 
 void NoteWidget::closeEvent(QCloseEvent *event)
@@ -127,6 +172,15 @@ bool NoteWidget::eventFilter(
         (obj == titleEdit &&
          titleEdit->isReadOnly()))
     {
+        if (event->type() == QEvent::Wheel && !dragging) {
+            auto *wheel = static_cast<QWheelEvent*>(event);
+            const int delta = wheel->angleDelta().y();
+            if (delta != 0) {
+                setRolledUp(delta > 0);
+                wheel->accept();
+                return true;
+            }
+        }
         if (handleDragEvent(event))
             return true;
     }
@@ -328,6 +382,8 @@ void NoteWidget::contextMenuEvent(QContextMenuEvent *event)
 void NoteWidget::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    if (isVisible() && expandedHeight == 0)
+        emit expandedSizeChanged(event->size());
 
     if (resizeHandle)
     {
@@ -356,7 +412,9 @@ void NoteWidget::updateColorTheme()
 
 void NoteWidget::saveGeometry()
 {
-    model.setGeometry(QRect(pos(), size()));
+    // Moving or hiding a rolled-up note must preserve its expanded height.
+    const int savedHeight = expandedHeight > 0 ? expandedHeight : height();
+    model.setGeometry(QRect(pos(), QSize(width(), savedHeight)), expandedHeight > 0);
 }
 
 QAction* NoteWidget::addAction(

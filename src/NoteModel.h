@@ -13,12 +13,13 @@ public:
     void edit(const QString& title, const QString& text);
     void setColor(const QString& color);
     void setFavorite(bool favorite);
-    void setGeometry(const QRect& rect);
+    void setGeometry(const QRect& rect, bool rolledUp);
     bool save();
     bool remove();
 
 signals:
     void contentChanged();
+    void colorSelected(const QString& color);
     void colorChanged();
     void favoriteChanged();
     void saveFailed();

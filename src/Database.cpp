@@ -1,6 +1,7 @@
 #include "Database.h"
 
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QSqlError>
 #include <QDir>
 #include <QStandardPaths>
@@ -42,6 +43,7 @@ bool Database::open(const QString& directory)
             title TEXT,
             text TEXT,
             favorite INTEGER DEFAULT 0,
+            rolled_up INTEGER NOT NULL DEFAULT 0,
             x INTEGER,
             y INTEGER,
             w INTEGER,
@@ -50,6 +52,12 @@ bool Database::open(const QString& directory)
         )
     )")) {
         qCritical() << "Cannot initialize database at" << databasePath << q.lastError().text();
+        return false;
+    }
+
+    if (!db.record("notes").contains("rolled_up") &&
+        !q.exec("ALTER TABLE notes ADD COLUMN rolled_up INTEGER NOT NULL DEFAULT 0")) {
+        qCritical() << "Cannot add note roll-up state:" << q.lastError();
         return false;
     }
 
@@ -62,7 +70,7 @@ bool Database::loadNotes(std::vector<NoteData>& result)
     std::vector<NoteData> notes;
 
     QSqlQuery q(db);
-    if (!q.exec("SELECT id,title,text,favorite,x,y,w,h,color FROM notes")) {
+    if (!q.exec("SELECT id,title,text,favorite,rolled_up,x,y,w,h,color FROM notes")) {
         qCritical() << q.lastError();
         return false;
     }
@@ -75,6 +83,7 @@ bool Database::loadNotes(std::vector<NoteData>& result)
         n.title=q.value("title").toString();
         n.text=q.value("text").toString();
         n.favorite = q.value("favorite").toBool();
+        n.rolledUp = q.value("rolled_up").toBool();
         n.x=q.value("x").toInt();
         n.y=q.value("y").toInt();
         n.width=q.value("w").toInt();
@@ -101,15 +110,20 @@ static bool executeWrite(QSqlQuery& q)
     return false;
 }
 
-int Database::createNote()
+int Database::createNote(const NoteData& data)
 {
     QSqlQuery q;
 
     q.prepare(
-        "INSERT INTO notes(text,x,y,w,h)"
-        "VALUES('',100,100,250,200)"
+        "INSERT INTO notes(text,x,y,w,h,color)"
+        "VALUES('',?,?,?,?,?)"
     );
 
+    q.addBindValue(data.x);
+    q.addBindValue(data.y);
+    q.addBindValue(data.width);
+    q.addBindValue(data.height);
+    q.addBindValue(data.color);
     return executeWrite(q) ? q.lastInsertId().toInt() : 0;
 }
 
@@ -138,7 +152,7 @@ bool Database::saveGeometry(const NoteData& n)
 
     q.prepare(
         "UPDATE notes SET "
-        "x=?,y=?,w=?,h=? "
+        "x=?,y=?,w=?,h=?,rolled_up=? "
         "WHERE id=?"
     );
 
@@ -146,6 +160,7 @@ bool Database::saveGeometry(const NoteData& n)
     q.addBindValue(n.y);
     q.addBindValue(n.width);
     q.addBindValue(n.height);
+    q.addBindValue(n.rolledUp);
     q.addBindValue(n.id);
 
     return executeWrite(q);
