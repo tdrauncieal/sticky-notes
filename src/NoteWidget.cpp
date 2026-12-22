@@ -1,5 +1,4 @@
 #include "NoteWidget.h"
-#include "Database.h"
 
 #include <QTextEdit>
 #include <QVBoxLayout>
@@ -17,8 +16,8 @@
 #include <QApplication>
 #include <QClipboard>
 
-NoteWidget::NoteWidget(int id)
-    : NoteView(id)
+NoteWidget::NoteWidget(NoteModel& source)
+    : NoteView(source)
 {
     setWindowFlags(
         Qt::Window |
@@ -47,7 +46,7 @@ NoteWidget::NoteWidget(int id)
         {
             auto *menu =
                 editor->createStandardContextMenu();
-            
+
             auto *plainPaste = menu->addAction("Paste Without Formatting");
             connect(plainPaste, &QAction::triggered, this, [this]() {
                 const QClipboard *clipboard = QApplication::clipboard();
@@ -80,6 +79,17 @@ NoteWidget::NoteWidget(int id)
             font-size: 14px;
         }
     )");
+
+    editor->setPlainText(data().text);
+    updateColorTheme();
+    auto edit = [this] { model.edit(titleEdit->text(), editor->toPlainText()); };
+    connect(titleEdit, &QLineEdit::textChanged, this, edit);
+    connect(editor, &QTextEdit::textChanged, this, edit);
+    connect(titleEdit, &QLineEdit::editingFinished, this, [this] {
+        editingTitle = false;
+        titleEdit->setReadOnly(true);
+        save();
+    });
 
     resizeHandle->show();
     resizeHandle->raise();
@@ -346,17 +356,7 @@ void NoteWidget::updateColorTheme()
 
 void NoteWidget::saveGeometry()
 {
-    NoteData n;
-
-    n.id = m_id;
-
-    n.x = x();
-    n.y = y();
-
-    n.width = width();
-    n.height = height();
-
-    Database::instance().saveGeometry(n);
+    model.setGeometry(QRect(pos(), size()));
 }
 
 QAction* NoteWidget::addAction(
@@ -385,8 +385,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
         "Yellow",
         [this]()
         {
-            setColor("#FFF59D");
-            save();
+            model.setColor("#FFF59D");
         });
 
     addAction(
@@ -394,8 +393,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
         "Green",
         [this]()
         {
-            setColor("#A5D6A7");
-            save();
+            model.setColor("#A5D6A7");
         });
 
     addAction(
@@ -403,8 +401,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
         "Blue",
         [this]()
         {
-            setColor("#90CAF9");
-            save();
+            model.setColor("#90CAF9");
         });
 
     addAction(
@@ -412,8 +409,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
         "Pink",
         [this]()
         {
-            setColor("#F8BBD0");
-            save();
+            model.setColor("#F8BBD0");
         });
 
     menu.addSeparator();

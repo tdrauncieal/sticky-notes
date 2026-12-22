@@ -3,24 +3,18 @@
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QPushButton>
-#include <QStyle>
 #include <QHBoxLayout>
 
 EmbeddedNoteWidget::EmbeddedNoteWidget(
-    int id,
+    NoteModel& source,
     QWidget *parent)
-    : NoteView(id, parent)
+    : NoteView(source, parent)
 {
-    // auto *deleteButton =
-    //     new QPushButton(this);
     auto *deleteButton =
         new QPushButton("🗑");
 
     deleteButton->setFixedSize(20, 20);
     deleteButton->setToolTip("Delete note");
-    // deleteButton->setIcon(
-    //     style()->standardIcon(
-    //         QStyle::SP_TrashIcon));
 
     favoriteButton =
         new QPushButton("☆");
@@ -36,9 +30,12 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
         this,
         [this]()
         {
-            setFavorite(!isFavorite());
+            model.setFavorite(!data().favorite);
         });
 
+    connect(&model, &NoteModel::favoriteChanged, this, &EmbeddedNoteWidget::updateFavoriteIcon);
+    connect(&model, &NoteModel::contentChanged, this, &EmbeddedNoteWidget::updatePreview);
+    updatePreview();
     updateFavoriteIcon();
 
     connect(deleteButton,
@@ -65,33 +62,17 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
     titleEdit->setFont(f);
 }
 
-void EmbeddedNoteWidget::save()
+void EmbeddedNoteWidget::updatePreview()
 {
-    // Embedded previews must not write to the database.
-}
-
-void EmbeddedNoteWidget::setText(
-    const QString& text)
-{
-    auto makePreview =
-    [](const QString& text)
-    {
-        QStringList lines =
-            text.split(
-                '\n',
-                Qt::KeepEmptyParts);
-
-        if (lines.size() <= PREVIEW_LINES)
-            return text;
-
-        QStringList preview =
-            lines.mid(0, PREVIEW_LINES);
-
-        return preview.join("\n")
-               + "\n...";
-    };
-
-    NoteView::setText(makePreview(text));
+    titleEdit->setText(data().title);
+    const auto& text = data().text;
+    int end = -1;
+    for (int line = 0; line < PREVIEW_LINES; ++line) {
+        end = text.indexOf('\n', end + 1);
+        if (end < 0)
+            break;
+    }
+    editor->setPlainText(end < 0 ? text : text.left(end) + "\n...");
 }
 
 void EmbeddedNoteWidget::mouseDoubleClickEvent(
@@ -105,13 +86,7 @@ void EmbeddedNoteWidget::mouseDoubleClickEvent(
 void EmbeddedNoteWidget::updateFavoriteIcon()
 {
     favoriteButton->setText(
-        isFavorite()
+        data().favorite
             ? "★"
             : "☆");
-}
-
-void EmbeddedNoteWidget::setFavorite(bool value)
-{
-    updateFavoriteIcon();
-    NoteView::setFavorite(value);
 }

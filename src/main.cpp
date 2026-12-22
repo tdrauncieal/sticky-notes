@@ -25,7 +25,11 @@ int main(int argc, char* argv[])
     if (!Database::instance().open(parser.value(dbDirOption)))
         return 1;
 
-    MainWindow w;
+    std::vector<NoteData> notes;
+    if (!Database::instance().loadNotes(notes))
+        return 1;
+
+    MainWindow w(notes);
 
     if (w.isInitiallyVisible())
         w.show();

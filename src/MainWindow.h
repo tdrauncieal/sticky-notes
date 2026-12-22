@@ -9,14 +9,16 @@ class QSystemTrayIcon;
 class QLineEdit;
 class QScrollArea;
 class QVBoxLayout;
-class NoteView;
+class NoteModel;
+struct NoteData;
 class EmbeddedNoteWidget;
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    MainWindow();
+    explicit MainWindow(const std::vector<NoteData>& loadedNotes);
+    ~MainWindow() override;
     bool isInitiallyVisible() const;
 
 protected:
@@ -28,20 +30,18 @@ private slots:
     void hideAllNotes();
     void searchNotes();
     void filterNotes();
-    void refreshEmbeddedNotes();
-    void updateEmbeddedNote(int id);
     void onNoteDeleted(int id);
 
 private:
-    void addEmbeddedNote(NoteWidget *source);
-    NoteWidget* findNote(int id) const;
-    EmbeddedNoteWidget* findEmbedded(int id) const;
-    void sortNotes();
+    struct Entry {
+        NoteModel* model;
+        NoteWidget* window;
+        EmbeddedNoteWidget* preview;
+    };
+    void addNote(const NoteData& data);
+    void orderNotes();
     void saveSettings();
-
-private:
-    std::vector<NoteWidget*> notes;
-    std::vector<EmbeddedNoteWidget*> embeddedNotes;
+    std::vector<Entry> notes;
     QSystemTrayIcon* trayIcon;
     QLineEdit* searchEdit;
     QScrollArea *scrollArea;

@@ -1,5 +1,4 @@
 #include "SearchDialog.h"
-#include "NoteWidget.h"
 #include "SearchResultWidget.h"
 
 #include <QLineEdit>
@@ -45,7 +44,7 @@ SearchDialog::SearchDialog(QWidget *parent)
 }
 
 void SearchDialog::setNotes(
-    const std::vector<NoteWidget*>& notes)
+    const std::vector<NoteData>& notes)
 {
     m_notes = notes;
 
@@ -59,36 +58,19 @@ void SearchDialog::filter()
     QString pattern =
         searchEdit->text().trimmed();
 
-    for (auto *note : m_notes)
+    for (const auto& note : m_notes)
     {
-        if (!note)
-            continue;
-
-        bool match = pattern.isEmpty();
-
-        if (!match)
-        {
-            match =
-                note->title().contains(
-                    pattern,
-                    Qt::CaseInsensitive)
-                ||
-                note->text().contains(
-                    pattern,
-                    Qt::CaseInsensitive);
-        }
-
-        if (!match)
+        if (!note.matches(pattern))
             continue;
 
         QString title =
-            note->title().trimmed();
+            note.title.trimmed();
 
         if (title.isEmpty())
             title = "(Untitled)";
 
         QString preview =
-            note->text()
+            note.text
                 .simplified();
 
         if (preview.length() > 80)
@@ -98,25 +80,19 @@ void SearchDialog::filter()
                 + "...";
         }
 
-        if (title.isEmpty())
-            title = "(Untitled)";
-
-        QString text =
-            note->previewText();
-
         auto *item =
             new QListWidgetItem;
 
         auto *widget =
             new SearchResultWidget(
                 title,
-                note->previewText(),
-                note->color());
+                preview,
+                note.color);
 
         item->setSizeHint(widget->sizeHint());
         item->setData(
             Qt::UserRole,
-            note->id());
+            note.id);
 
         if (!preview.isEmpty())
         {

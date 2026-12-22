@@ -8,8 +8,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets Sql)
 
 qt_standard_project_setup()
 
-qt_add_executable(sticky-notes
-    src/main.cpp
+add_library(notes-core STATIC
     src/MainWindow.cpp
     src/MainWindow.h
     src/NoteWidget.cpp
@@ -21,13 +20,27 @@ qt_add_executable(sticky-notes
     src/SearchResultWidget.h
     src/SearchResultWidget.cpp
     src/NoteView.h
+    src/NoteModel.h
+    src/NoteModel.cpp
     src/NoteView.cpp
     src/EmbeddedNoteWidget.h
     src/EmbeddedNoteWidget.cpp
 )
 
-target_link_libraries(sticky-notes
-    PRIVATE
+target_link_libraries(notes-core
+    PUBLIC
         Qt6::Widgets
         Qt6::Sql
 )
+
+target_include_directories(notes-core PUBLIC src)
+qt_add_executable(sticky-notes src/main.cpp)
+target_link_libraries(sticky-notes PRIVATE notes-core)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(notes-tests tests/NotesTest.cpp)
+    target_link_libraries(notes-tests PRIVATE notes-core Qt6::Test)
+    add_test(NAME notes-tests COMMAND notes-tests -platform offscreen)
+endif()

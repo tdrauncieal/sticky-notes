@@ -6,15 +6,21 @@
 
 struct NoteData
 {
-    int id;
+    int id = 0;
     QString title;
     QString text;
     bool favorite = false;
-    int x;
-    int y;
-    int width;
-    int height;
-    QString color;
+    int x = 100;
+    int y = 100;
+    int width = 250;
+    int height = 200;
+    QString color = "#FFF59D";
+
+    bool matches(const QString &pattern) const
+    {
+        return title.contains(pattern, Qt::CaseInsensitive)
+            || text.contains(pattern, Qt::CaseInsensitive);
+    }
 };
 
 class Database
@@ -24,14 +30,14 @@ public:
 
     bool open(const QString& directory = {});
 
-    std::vector<NoteData> loadNotes();
+    bool loadNotes(std::vector<NoteData>& notes);
 
     int createNote();
 
-    void saveContent(const NoteData& n);
-    void saveGeometry(const NoteData& n);
+    bool saveContent(const NoteData& n);
+    bool saveGeometry(const NoteData& n);
 
-    void deleteNote(int id);
+    bool deleteNote(int id);
 
 private:
     Database();

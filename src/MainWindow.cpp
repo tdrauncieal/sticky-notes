@@ -19,13 +19,10 @@
 #include <QSettings>
 #include <QPushButton>
 
-MainWindow::MainWindow()
-{
-    searchEdit = new QLineEdit;
-    searchEdit->setPlaceholderText(
-        "Search all notes..."
-    );
+#include <algorithm>
 
+MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
+{
     scrollArea = new QScrollArea;
 
     notesContainer =
@@ -148,10 +145,15 @@ MainWindow::MainWindow()
             this,
             &MainWindow::hideAllNotes);
 
-    connect(quitAction,
-            &QAction::triggered,
-            qApp,
-            &QApplication::quit);
+    connect(quitAction, &QAction::triggered, this, [this] {
+        for (const auto& entry : notes) {
+            if (!entry.model->save()) {
+                QMessageBox::warning(this, "Save", "Some changes could not be saved. Try quitting again.");
+                return;
+            }
+        }
+        qApp->quit();
+    });
 
     connect(searchAction,
             &QAction::triggered,
@@ -181,351 +183,170 @@ MainWindow::MainWindow()
                 activateWindow();
             });
 
-    connect(qApp,
-            &QApplication::aboutToQuit,
-            this,
-            [this]()
-            {
-                QSettings settings(
-                    "sticky-notes",
-                    "sticky-notes");
-
-                restoreGeometry(
-                    settings.value(
-                        "mainwindow/geometry")
-                            .toByteArray());
-            });
+    connect(qApp, &QApplication::aboutToQuit, this, [this] {
+        saveSettings();
+        for (const auto& entry : notes)
+            entry.model->save();
+    });
 
     trayIcon->setContextMenu(trayMenu);
     trayIcon->show();
+    if (QSystemTrayIcon::isSystemTrayAvailable() && !trayIcon->icon().isNull())
+        qApp->setQuitOnLastWindowClosed(false);
 
-    //
-    // Load existing notes
-    //
-    auto loadedNotes =
-        Database::instance().loadNotes();
+    for (const auto& data : loadedNotes)
+        addNote(data);
+    orderNotes();
 
-    for (auto &n : loadedNotes)
-    {
-        auto *note =
-            new NoteWidget(n.id);
-
-        note->setText(n.text);
-        note->setColor(n.color);
-        note->setTitle(n.title);
-        note->setFavorite(n.favorite);
-
-        note->move(n.x, n.y);
-        note->resize(n.width, n.height);
-
-        note->show();
-
-        notes.push_back(note);
-        connect(note,
-                &NoteView::noteChanged,
-                this,
-                &MainWindow::refreshEmbeddedNotes);
-
-        connect(note,
-                &NoteView::contentUpdated,
-                this,
-                &MainWindow::updateEmbeddedNote);
-
-        addEmbeddedNote(note);
-    }
-
-    refreshEmbeddedNotes();
-
-    QSettings settings(
-        "sticky-notes",
-        "sticky-notes");
-
+    QSettings settings("sticky-notes", "sticky-notes");
     restoreGeometry(
         settings.value(
             "mainwindow/geometry")
                 .toByteArray());
 
-    m_initiallyVisible =
+    m_initiallyVisible = qApp->quitOnLastWindowClosed() ||
         settings.value(
             "mainwindow/visible",
             true).toBool();
 }
 
+MainWindow::~MainWindow()
+{
+    for (const auto& entry : notes)
+        delete entry.window;
+}
+
 void MainWindow::createNote()
 {
-    int id =
-        Database::instance().createNote();
+    NoteData data;
+    data.id = Database::instance().createNote();
+    if (!data.id) {
+        QMessageBox::warning(this, "Create", "Could not create the note.");
+        return;
+    }
+    addNote(data);
+}
 
-    auto *note =
-        new NoteWidget(id);
+void MainWindow::addNote(const NoteData& data)
+{
+    auto* model = new NoteModel(data, this);
+    auto* window = new NoteWidget(*model);
+    auto* preview = new EmbeddedNoteWidget(*model);
+    notes.push_back({model, window, preview});
+    notesLayout->insertWidget(notesLayout->count() - 1, preview);
+    window->setGeometry(data.x, data.y, data.width, data.height);
 
-    note->show();
-
-    notes.push_back(note);
-    connect(note,
-            &NoteView::noteChanged,
-            this,
-            &MainWindow::refreshEmbeddedNotes);
-
-    connect(note,
-        &NoteView::noteDeleted,
-        this,
-        &MainWindow::onNoteDeleted);
-
-    addEmbeddedNote(note);
+    auto activate = [window] {
+        window->show();
+        window->raise();
+        window->activateWindow();
+    };
+    connect(preview, &EmbeddedNoteWidget::activated, window, activate);
+    connect(window, &NoteView::noteDeleted, this, &MainWindow::onNoteDeleted);
+    connect(preview, &NoteView::noteDeleted, this, &MainWindow::onNoteDeleted);
+    connect(model, &NoteModel::favoriteChanged, this, &MainWindow::orderNotes);
+    connect(model, &NoteModel::saveFailed, this, [this] {
+        auto* warning = new QMessageBox(QMessageBox::Warning, "Save",
+            "Could not save the note. Retrying in three seconds.",
+            QMessageBox::Ok, this);
+        warning->setAttribute(Qt::WA_DeleteOnClose);
+        warning->show();
+    });
+    auto filter = [this, model, preview] {
+        preview->setVisible(model->data().matches(searchEdit->text().trimmed()));
+    };
+    connect(model, &NoteModel::contentChanged, preview, filter);
+    filter();
+    window->show();
 }
 
 void MainWindow::showAllNotes()
 {
-    for (auto *note : notes)
-    {
-        if (note)
-            note->show();
-    }
+    for (const auto& entry : notes)
+        entry.window->show();
 }
 
 void MainWindow::hideAllNotes()
 {
-    for (auto *note : notes)
-    {
-        if (note)
-            note->hide();
-    }
+    for (const auto& entry : notes)
+        entry.window->hide();
 }
 
 void MainWindow::searchNotes()
 {
     SearchDialog dlg(this);
-
-    dlg.setNotes(notes);
-
-    connect(&dlg,
-            &SearchDialog::noteActivated,
-            this,
-            [this](int id)
-            {
-                for(auto *note : notes)
-                {
-                    if(note->id() != id)
-                        continue;
-
-                    note->show();
-
-                    note->raise();
-                    note->activateWindow();
-
-                    break;
-                }
-            });
-
+    std::vector<NoteData> snapshot;
+    for (const auto& entry : notes)
+        snapshot.push_back(entry.model->data());
+    dlg.setNotes(snapshot);
+    connect(&dlg, &SearchDialog::noteActivated, this, [this](int id) {
+        for (const auto& entry : notes) {
+            if (entry.model->data().id == id) {
+                entry.window->show();
+                entry.window->raise();
+                entry.window->activateWindow();
+                break;
+            }
+        }
+    });
     dlg.exec();
-}
-
-void MainWindow::addEmbeddedNote(
-    NoteWidget *source)
-{
-    auto *embedded =
-        new EmbeddedNoteWidget(
-            source->id());
-
-    embedded->setTitle(
-        source->title());
-
-    embedded->setText(
-        source->text());
-
-    embedded->setColor(
-        source->color());
-
-    embedded->setFavorite(source->isFavorite());
-
-    notesLayout->insertWidget(
-        notesLayout->count() - 1,
-        embedded);
-
-    embeddedNotes.push_back(
-        embedded);
-
-    connect(embedded,
-        &NoteView::noteDeleted,
-        this,
-        &MainWindow::onNoteDeleted);
-
-    connect(
-        embedded,
-        &EmbeddedNoteWidget::activated,
-        this,
-        [this](int id)
-        {
-            auto *note =
-                findNote(id);
-
-            if (!note)
-                return;
-
-            note->show();
-            note->raise();
-            note->activateWindow();
-        });
-
-    connect(embedded,
-            &NoteView::favoriteChanged,
-            this,
-            [this](int id, bool value)
-            {
-                auto *note = findNote(id);
-                if (!note)
-                    return;
-
-                note->setFavorite(value);
-                refreshEmbeddedNotes();
-            });
 }
 
 void MainWindow::filterNotes()
 {
-    QString pattern =
-        searchEdit->text();
-
-    for(auto *note : embeddedNotes)
-    {
-        bool visible =
-            note->title()
-                .contains(
-                    pattern,
-                    Qt::CaseInsensitive)
-            ||
-            note->text()
-                .contains(
-                    pattern,
-                    Qt::CaseInsensitive);
-
-        note->setVisible(
-            visible);
-    }
+    const auto pattern = searchEdit->text().trimmed();
+    for (const auto& entry : notes)
+        entry.preview->setVisible(entry.model->data().matches(pattern));
 }
 
-NoteWidget* MainWindow::findNote(int id) const
+void MainWindow::orderNotes()
 {
-    for (auto* note : notes)
-    {
-        if (!note)
-            continue;
-
-        if (note->id() == id)
-            return note;
+    std::stable_partition(notes.begin(), notes.end(), [](const Entry& entry) {
+        return entry.model->data().favorite;
+    });
+    int index = 0;
+    for (const auto& entry : notes) {
+        if (notesLayout->itemAt(index)->widget() != entry.preview) {
+            notesLayout->removeWidget(entry.preview);
+            notesLayout->insertWidget(index, entry.preview);
+        }
+        ++index;
     }
-
-    return nullptr;
-}
-
-void MainWindow::sortNotes()
-{
-    std::stable_sort(
-        notes.begin(),
-        notes.end(),
-        [](const NoteWidget *a,
-           const NoteWidget *b)
-        {
-            return a->isFavorite() >
-                   b->isFavorite();
-        });
-}
-
-void MainWindow::refreshEmbeddedNotes()
-{
-    sortNotes();
-
-    while (notesLayout->count() > 1)
-    {
-        notesLayout->takeAt(0);
-    }
-
-    for (auto *source : notes)
-    {
-        auto *embedded =
-            findEmbedded(source->id());
-
-        if (!embedded)
-            continue;
-
-        embedded->setTitle(source->title());
-        embedded->setText(source->text());
-        embedded->setColor(source->color());
-        embedded->setFavorite(source->isFavorite());
-
-        notesLayout->insertWidget(
-            notesLayout->count() - 1,
-            embedded);
-    }
-
-    filterNotes();
 }
 
 void MainWindow::onNoteDeleted(int id)
 {
-    auto it =
-        std::remove_if(
-            embeddedNotes.begin(),
-            embeddedNotes.end(),
-            [id](auto *note)
-            {
-                if (note->id() != id)
-                    return false;
+    auto it = std::find_if(notes.begin(), notes.end(), [id](const Entry& entry) {
+        return entry.model->data().id == id;
+    });
+    if (it == notes.end())
+        return;
 
-                note->close();
-                note->deleteLater();
-
-                return true;
-            });
-
-    embeddedNotes.erase(
-        it,
-        embeddedNotes.end());
+    const auto entry = *it;
+    notes.erase(it);
+    notesLayout->removeWidget(entry.preview);
+    entry.preview->hide();
+    entry.window->hide();
+    entry.preview->deleteLater();
+    entry.window->deleteLater();
+    entry.model->deleteLater();
 }
 
-EmbeddedNoteWidget* MainWindow::findEmbedded(int id) const
+void MainWindow::saveSettings()
 {
-    for (auto *note : embeddedNotes)
-    {
-        if (note->id() == id)
-            return note;
-    }
-
-    return nullptr;
+    QSettings settings("sticky-notes", "sticky-notes");
+    settings.setValue("mainwindow/geometry", saveGeometry());
 }
 
-void MainWindow::closeEvent(
-    QCloseEvent *event)
+void MainWindow::closeEvent(QCloseEvent* event)
 {
-    QSettings settings(
-        "sticky-notes",
-        "sticky-notes");
-
-    settings.setValue(
-        "mainwindow/geometry",
-        saveGeometry());
-
-    settings.setValue(
-        "mainwindow/visible",
-        false);
-    // hide();quitAction
-    // event->ignore();
+    saveSettings();
+    QSettings settings("sticky-notes", "sticky-notes");
+    settings.setValue("mainwindow/visible", false);
+    QMainWindow::closeEvent(event);
 }
 
 bool MainWindow::isInitiallyVisible() const
 {
     return m_initiallyVisible;
-}
-
-void MainWindow::updateEmbeddedNote(int id)
-{
-    auto *note = findNote(id);
-    auto *embedded = findEmbedded(id);
-
-    if (!note || !embedded)
-        return;
-
-    embedded->setTitle(note->title());
-    embedded->setText(note->text());
 }

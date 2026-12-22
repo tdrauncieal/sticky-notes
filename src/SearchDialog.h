@@ -1,4 +1,5 @@
 #pragma once
+#include "Database.h"
 
 #include <QDialog>
 #include <vector>
@@ -6,7 +7,6 @@
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
-class NoteWidget;
 
 class SearchDialog : public QDialog
 {
@@ -16,7 +16,7 @@ public:
     explicit SearchDialog(QWidget *parent = nullptr);
 
     void setNotes(
-        const std::vector<NoteWidget*>& notes);
+        const std::vector<NoteData>& notes);
 
 signals:
     void noteActivated(int noteId);
@@ -26,7 +26,7 @@ private slots:
     void itemActivated(QListWidgetItem *item);
 
 private:
-    std::vector<NoteWidget*> m_notes;
+    std::vector<NoteData> m_notes;
 
     QLineEdit *searchEdit;
     QListWidget *results;

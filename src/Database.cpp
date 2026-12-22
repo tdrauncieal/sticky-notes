@@ -57,11 +57,15 @@ bool Database::open(const QString& directory)
     return true;
 }
 
-std::vector<NoteData> Database::loadNotes()
+bool Database::loadNotes(std::vector<NoteData>& result)
 {
     std::vector<NoteData> notes;
 
-    QSqlQuery q("SELECT * FROM notes");
+    QSqlQuery q(db);
+    if (!q.exec("SELECT id,title,text,favorite,x,y,w,h,color FROM notes")) {
+        qCritical() << q.lastError();
+        return false;
+    }
 
     while(q.next())
     {
@@ -80,7 +84,21 @@ std::vector<NoteData> Database::loadNotes()
         notes.push_back(n);
     }
 
-    return notes;
+    if (q.lastError().isValid()) {
+        qCritical() << q.lastError();
+        return false;
+    }
+    result = std::move(notes);
+    return true;
+}
+
+static bool executeWrite(QSqlQuery& q)
+{
+    if (q.exec() && q.numRowsAffected() == 1)
+        return true;
+
+    qWarning() << "Expected to write one note:" << q.lastError();
+    return false;
 }
 
 int Database::createNote()
@@ -92,12 +110,10 @@ int Database::createNote()
         "VALUES('',100,100,250,200)"
     );
 
-    q.exec();
-
-    return q.lastInsertId().toInt();
+    return executeWrite(q) ? q.lastInsertId().toInt() : 0;
 }
 
-void Database::saveContent(const NoteData& n)
+bool Database::saveContent(const NoteData& n)
 {
     QSqlQuery q;
 
@@ -107,17 +123,16 @@ void Database::saveContent(const NoteData& n)
         "WHERE id=?"
     );
 
-    qDebug() << "favorite(" << n.id << "): " << n.favorite;
     q.addBindValue(n.title);
     q.addBindValue(n.text);
     q.addBindValue(n.color);
     q.addBindValue(n.favorite);
     q.addBindValue(n.id);
 
-    q.exec();
+    return executeWrite(q);
 }
 
-void Database::saveGeometry(const NoteData& n)
+bool Database::saveGeometry(const NoteData& n)
 {
     QSqlQuery q;
 
@@ -133,14 +148,14 @@ void Database::saveGeometry(const NoteData& n)
     q.addBindValue(n.height);
     q.addBindValue(n.id);
 
-    q.exec();
+    return executeWrite(q);
 }
 
-void Database::deleteNote(int id)
+bool Database::deleteNote(int id)
 {
     QSqlQuery q;
 
     q.prepare("DELETE FROM notes WHERE id=?");
     q.addBindValue(id);
-    q.exec();
+    return executeWrite(q);
 }

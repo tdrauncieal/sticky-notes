@@ -1,25 +1,17 @@
 #include "NoteView.h"
-#include "Database.h"
 
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QColor>
 #include <QMessageBox>
-#include <QTimer>
 #include <QBoxLayout>
 
-NoteView::NoteView(int id, QWidget *parent)
+NoteView::NoteView(NoteModel& source, QWidget *parent)
     : QWidget(parent)
-    , m_id(id)
+    , model(source)
     , titleEdit(nullptr)
     , editor(nullptr)
-    , currentColor("#FFF59D")
 {
-    lastSavedTitle.clear();
-    lastSavedText.clear();
-    lastSavedColor = currentColor;
-    lastSaveFavorite = favorite;
-
     auto *layout = new QVBoxLayout(this);
 
     layout->setSpacing(0);
@@ -45,106 +37,14 @@ NoteView::NoteView(int id, QWidget *parent)
     layout->addWidget(handle);
     layout->addWidget(editor);
 
-    setColor("#FFF59D");
-
-    connect(titleEdit,
-        &QLineEdit::editingFinished,
-        this,
-        &NoteView::save);
-
-    connect(titleEdit,
-        &QLineEdit::editingFinished,
-        this,
-        [this]()
-        {
-            editingTitle = false;
-            titleEdit->setReadOnly(true);
-            NoteView::save();
-        });
-
-    connect(titleEdit,
-            &QLineEdit::textChanged,
-            this,
-            [this]()
-            {
-                emit contentUpdated(m_id);
-            });
-
-    connect(editor,
-            &QTextEdit::textChanged,
-            this,
-            [this]()
-            {
-                emit contentUpdated(m_id);
-            });
-
-    auto *timer = new QTimer(this);
-
-    connect(timer,
-            &QTimer::timeout,
-            this,
-            &NoteView::save);
-
-    timer->start(3000);
-}
-
-int NoteView::id() const
-{
-    return m_id;
-}
-
-QString NoteView::title() const
-{
-    return titleEdit
-        ? titleEdit->text()
-        : QString();
-}
-
-QString NoteView::text() const
-{
-    return editor
-        ? editor->toPlainText()
-        : QString();
-}
-
-QString NoteView::color() const
-{
-    return currentColor;
-}
-
-QString NoteView::previewText(int maxLen) const
-{
-    QString txt = text();
-
-    txt.replace('\n', ' ');
-
-    if (txt.length() > maxLen)
-        txt = txt.left(maxLen) + "...";
-
-    return txt;
-}
-
-void NoteView::setTitle(const QString& title)
-{
-    if (titleEdit)
-        titleEdit->setText(title);
-}
-
-void NoteView::setText(const QString& text)
-{
-    if (editor)
-        editor->setPlainText(text);
-}
-
-void NoteView::setColor(const QString& color)
-{
-    currentColor = color;
+    titleEdit->setText(data().title);
     updateColorTheme();
+    connect(&model, &NoteModel::colorChanged, this, &NoteView::updateColorTheme);
 }
 
 QColor NoteView::noteColor() const
 {
-    return QColor(currentColor);
+    return QColor(data().color);
 }
 
 QColor NoteView::handleColor() const
@@ -201,70 +101,14 @@ void NoteView::updateColorTheme()
         .arg(borderColor().name()));
 }
 
-void NoteView::save()
-{
-    if (!editor || !titleEdit)
-        return;
-
-    QString title = titleEdit->text();
-    QString text = editor->toPlainText();
-
-    if (title == lastSavedTitle &&
-        text == lastSavedText &&
-        currentColor == lastSavedColor &&
-        favorite == lastSaveFavorite)
-    {
-        return;
-    }
-
-    NoteData n;
-
-    n.id = m_id;
-    n.title = titleEdit->text();
-    n.text = editor->toPlainText();
-    n.color = currentColor;
-    n.favorite = favorite;
-
-    Database::instance().saveContent(n);
-
-    lastSavedTitle = title;
-    lastSavedText = text;
-    lastSavedColor = currentColor;
-    lastSaveFavorite = favorite;
-
-    emit noteChanged();
-}
-
 void NoteView::deleteNote()
 {
-    // if (editor->toPlainText().isEmpty() /*&&
-    //     !titleEdit->text().isEmpty()*/)
-    // {
-        auto reply =
-            QMessageBox::question(
-                this,
-                "Delete",
-                "Delete this note?");
-
-        if (reply != QMessageBox::Yes)
-            return;
-    // }
-
-    Database::instance().deleteNote(m_id);
-
-    emit noteDeleted(m_id);
-}
-
-bool NoteView::isFavorite() const
-{
-    return favorite;
-}
-
-void NoteView::setFavorite(bool value)
-{
-    if (favorite == value)
+    if (QMessageBox::question(this, "Delete", "Delete this note?") != QMessageBox::Yes)
         return;
 
-    favorite = value;
-    emit favoriteChanged(m_id, value);
+    if (!model.remove()) {
+        QMessageBox::warning(this, "Delete", "Could not delete the note.");
+        return;
+    }
+    emit noteDeleted(id());
 }

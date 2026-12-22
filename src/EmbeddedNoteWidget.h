@@ -12,16 +12,14 @@ class EmbeddedNoteWidget : public NoteView
 
 public:
     explicit EmbeddedNoteWidget(
-        int id,
+        NoteModel& model,
         QWidget *parent = nullptr);
-    void setText(const QString& text) override;
-    void setFavorite(bool value) override;
+    void updatePreview();
 
 signals:
     void activated(int id);
 
 protected:
-    void save() override;
     void mouseDoubleClickEvent(
         QMouseEvent *event) override;
 

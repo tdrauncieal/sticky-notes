@@ -14,7 +14,8 @@ class NoteWidget : public NoteView
     Q_OBJECT
 
 public:
-    explicit NoteWidget(int id);
+    explicit NoteWidget(NoteModel& model);
+    bool save() { return model.save(); }
 
 protected:
     void closeEvent(QCloseEvent *event) override;
