@@ -21,10 +21,12 @@ public:
 
 signals:
     void expansionChanged();
+    void taskClicked(int blockNumber);
     void activated(int id);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(
         QMouseEvent *event) override;
 

@@ -2,10 +2,68 @@
 
 #include <algorithm>
 #include <QFontDatabase>
+#include <QRegularExpression>
+#include <QTextBlock>
+#include <QTextEdit>
 #include <QTextCursor>
 #include <QTextDocument>
 
 namespace Markdown {
+ListPrefix listPrefix(QStringView line)
+{
+    static const QRegularExpression pattern(
+        R"(^([ \t]*)([-+*]|([0-9]{1,9})[.)])([ \t]+)(?:\[([ xX])\](?:[ \t]+|$))?)");
+    const auto match = pattern.matchView(line);
+    if (!match.hasMatch())
+        return {};
+
+    ListPrefix prefix;
+    prefix.marker = match.capturedStart(2);
+    prefix.content = match.capturedEnd();
+    QString marker = match.captured(2);
+    if (match.hasCaptured(3)) {
+        const QString digits = match.captured(3);
+        marker = QString::number(digits.toInt() + 1).rightJustified(digits.size(), '0') + marker.back();
+    }
+    prefix.next = match.captured(1) + marker + match.captured(4);
+    if (match.hasCaptured(5)) {
+        prefix.checkbox = match.capturedStart(5) - 1;
+        prefix.next += "[ ] ";
+    }
+    return prefix;
+}
+
+// Return the logical line, even when a long task wraps onto several rows.
+int taskAt(QTextEdit* edit, QPoint point, bool rendered)
+{
+    auto cursor = edit->cursorForPosition(point);
+    const auto block = cursor.block();
+    const auto line = block.text();
+    int start = -1;
+    if (rendered) {
+        const auto prefix = listPrefix(line);
+        start = prefix.content;
+        while (start < line.size() && line[start].isSpace())
+            ++start;
+        if (start >= line.size() || (line[start] != u'☐' && line[start] != u'☑'))
+            return -1;
+        cursor.setPosition(block.position() + start);
+        cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+        if (!cursor.charFormat().property(QTextFormat::UserProperty).toBool())
+            return -1;
+    } else {
+        start = listPrefix(line).checkbox;
+    }
+    if (start < 0)
+        return -1;
+
+    cursor.setPosition(block.position() + start);
+    QRect box = edit->cursorRect(cursor);
+    cursor.setPosition(cursor.position() + (rendered ? 1 : 3));
+    box = box.united(edit->cursorRect(cursor));
+    return box.contains(point) ? block.blockNumber() : -1;
+}
+
 namespace {
 struct Opening {
     int start;
@@ -16,6 +74,22 @@ struct Opening {
 void parseLine(const QString& text, int start, int end, Parsed& result)
 {
     auto& styles = result.styles;
+    const auto prefix = listPrefix(QStringView(text).mid(start, end - start));
+    if (prefix.marker >= 0) {
+        const int marker = start + prefix.marker;
+        if (prefix.checkbox >= 0) {
+            const int box = start + prefix.checkbox;
+            if (!text[marker].isDigit())
+                std::fill(styles.begin() + marker, styles.begin() + box, Marker);
+            styles[box] = ListSymbol;
+            styles[box + 1] = styles[box + 2] = Marker;
+            if (text[box + 1] != ' ')
+                std::fill(styles.begin() + start + prefix.content, styles.begin() + end, Strike);
+        } else if (!text[marker].isDigit()) {
+            styles[marker] = ListSymbol;
+        }
+        start += prefix.content;
+    }
     QVector<Opening> stack;
     for (int i = start; i < end;) {
         const QChar ch = text[i];
@@ -29,7 +103,8 @@ void parseLine(const QString& text, int start, int end, Parsed& result)
             if (close > i + 1 && close < end) {
                 result.spans.append({i, close, 1});
                 styles[i] = styles[close] = Marker;
-                std::fill(styles.begin() + i + 1, styles.begin() + close, Code);
+                for (int k = i + 1; k < close; ++k)
+                    styles[k] |= Code;
                 i = close + 1;
             } else {
                 ++i;
@@ -88,7 +163,14 @@ Parsed parse(const QString& source)
     result.sourceOffsets.reserve(source.size() + 1);
     for (int i = 0; i < source.size(); ++i) {
         if (!(result.styles[i] & Marker)) {
-            result.text += source[i];
+            if (result.styles[i] & ListSymbol) {
+                if (source[i] == '[')
+                    result.text += source[i + 1] == ' ' ? u'☐' : u'☑';
+                else
+                    result.text += u'•';
+            } else {
+                result.text += source[i];
+            }
             result.sourceOffsets.append(i);
         }
     }
@@ -107,6 +189,10 @@ QTextCharFormat format(int style)
     if (style & Marker) {
         f.setForeground(QColor("#655D54"));
         return f;
+    }
+    if (style & ListSymbol) {
+        f.setProperty(QTextFormat::UserProperty, true);
+        f.setFontWeight(QFont::Bold);
     }
     if (style & Bold)
         f.setFontWeight(QFont::Bold);
@@ -141,7 +227,10 @@ void render(QTextDocument* document, const Parsed& parsed)
         if (style) {
             cursor.setPosition(i);
             cursor.setPosition(end, QTextCursor::KeepAnchor);
-            cursor.setCharFormat(format(style));
+            auto visual = format(style);
+            if ((style & ListSymbol) && parsed.text[i] != u'•')
+                visual.setProperty(QTextFormat::FontSizeAdjustment, 1);
+            cursor.setCharFormat(visual);
         }
         i = end;
     }

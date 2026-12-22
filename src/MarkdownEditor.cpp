@@ -6,6 +6,8 @@
 #include <QClipboard>
 #include <QFocusEvent>
 #include <QMenu>
+#include <QTextBlock>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QScrollBar>
 #include <QSyntaxHighlighter>
@@ -53,10 +55,14 @@ MarkdownEditor::MarkdownEditor(QTextEdit* editor)
     reading->setObjectName("markdownReading");
     reading->setReadOnly(true);
     reading->setUndoRedoEnabled(false);
-    reading->setFocusPolicy(Qt::NoFocus);
+    reading->setFocusPolicy(Qt::ClickFocus);
     reading->setContextMenuPolicy(Qt::CustomContextMenu);
     reading->setGeometry(source->rect());
+    source->viewport()->installEventFilter(this);
+    reading->installEventFilter(this);
     reading->viewport()->installEventFilter(this);
+    reading->viewport()->setMouseTracking(true);
+    source->viewport()->setMouseTracking(true);
     source->installEventFilter(this);
     connect(reading, &QWidget::customContextMenuRequested, this, [this](QPoint pos) {
         source->setFocus();
@@ -81,20 +87,83 @@ MarkdownEditor::MarkdownEditor(QTextEdit* editor)
 
 void MarkdownEditor::refresh()
 {
+    const int scroll = reading->isHidden() ? source->verticalScrollBar()->value()
+                                            : reading->verticalScrollBar()->value();
     if (dirty) {
         auto parsed = Markdown::parse(source->toPlainText());
         Markdown::render(reading->document(), parsed);
         offsets = std::move(parsed.sourceOffsets);
         dirty = false;
     }
-    reading->verticalScrollBar()->setValue(source->verticalScrollBar()->value());
+    reading->verticalScrollBar()->setValue(scroll);
     reading->show();
     reading->raise();
 }
 
+bool MarkdownEditor::continueList()
+{
+    auto cursor = source->textCursor();
+    if (cursor.hasSelection() || source->isReadOnly())
+        return false;
+    const auto line = cursor.block().text();
+    const auto prefix = Markdown::listPrefix(line);
+    if (prefix.marker < 0 || cursor.positionInBlock() < prefix.content)
+        return false;
+
+    cursor.beginEditBlock();
+    if (line.mid(prefix.content).trimmed().isEmpty()) {
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        cursor.removeSelectedText();
+    } else {
+        cursor.insertBlock();
+        cursor.insertText(prefix.next);
+    }
+    cursor.endEditBlock();
+    source->setTextCursor(cursor);
+    return true;
+}
+
+void MarkdownEditor::toggleTask(int blockNumber)
+{
+    const auto block = source->document()->findBlockByNumber(blockNumber);
+    if (!block.isValid() || source->isReadOnly())
+        return;
+    const auto line = block.text();
+    const int pos = Markdown::listPrefix(line).checkbox;
+    if (pos < 0)
+        return;
+
+    QTextCursor cursor(block);
+    cursor.setPosition(block.position() + pos + 1);
+    cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+    cursor.insertText(line[pos + 1] == ' ' ? "x" : " ");
+    emit taskToggled();
+}
+
 bool MarkdownEditor::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == reading) {
+        if (event->type() == QEvent::KeyPress) {
+            auto* key = static_cast<QKeyEvent*>(event);
+            if (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo)) {
+                if (key->matches(QKeySequence::Undo))
+                    source->undo();
+                else
+                    source->redo();
+                emit taskToggled();
+                return true;
+            }
+        }
+        return false;
+    }
     if (watched == source) {
+        if (event->type() == QEvent::KeyPress) {
+            auto* key = static_cast<QKeyEvent*>(event);
+            if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
+                !(key->modifiers() & ~Qt::KeypadModifier) && continueList())
+                return true;
+        }
         if (event->type() == QEvent::Resize)
             reading->setGeometry(source->rect());
         if (event->type() == QEvent::FocusOut &&
@@ -105,9 +174,20 @@ bool MarkdownEditor::eventFilter(QObject* watched, QEvent* event)
             reading->hide();
             source->verticalScrollBar()->setValue(scroll);
         }
-    } else if (event->type() == QEvent::MouseButtonPress) {
+    } else if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseMove) {
         auto* click = static_cast<QMouseEvent*>(event);
-        if (click->button() == Qt::LeftButton) {
+        const bool rendered = watched == reading->viewport();
+        auto* edit = rendered ? reading : source;
+        const int task = Markdown::taskAt(edit, click->pos(), rendered);
+        if (event->type() == QEvent::MouseMove) {
+            edit->viewport()->setCursor(task >= 0 ? Qt::PointingHandCursor : Qt::IBeamCursor);
+            return false;
+        }
+        if (click->button() == Qt::LeftButton && task >= 0) {
+            toggleTask(task);
+            return true;
+        }
+        if (rendered && click->button() == Qt::LeftButton) {
             const int pos = reading->cursorForPosition(click->pos()).position();
             auto cursor = source->textCursor();
             cursor.setPosition(offsets.value(pos, 0));

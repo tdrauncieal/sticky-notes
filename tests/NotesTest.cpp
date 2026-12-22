@@ -40,6 +40,111 @@ private slots:
         QVERIFY(QSqlQuery().exec("DELETE FROM notes"));
     }
 
+    void continueLists_data()
+    {
+        QTest::addColumn<QString>("initial");
+        QTest::addColumn<QString>("prefix");
+        QTest::newRow("bullet") << "- Buy bread" << "- ";
+        QTest::newRow("indented") << "  * Milk" << "  * ";
+        QTest::newRow("plus") << "+ Buy" << "+ ";
+        QTest::newRow("number") << "9. Review" << "10. ";
+        QTest::newRow("number with indent") << "  01) One" << "  02) ";
+        QTest::newRow("task") << "- [ ] Buy" << "- [ ] ";
+        QTest::newRow("completed") << "  - [x] **Bread**" << "  - [ ] ";
+        QTest::newRow("numbered task") << "1. [X] End" << "2. [ ] ";
+    }
+
+    void continueLists()
+    {
+        QFETCH(QString, initial);
+        QFETCH(QString, prefix);
+        QTextEdit edit;
+        MarkdownEditor editor(&edit);
+        edit.setPlainText(initial);
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QCOMPARE(edit.toPlainText(), initial + "\n" + prefix);
+        QTest::keyClick(&edit, Qt::Key_Enter, Qt::KeypadModifier);
+        QCOMPARE(edit.toPlainText(), initial + "\n");
+        edit.undo();
+        QCOMPARE(edit.toPlainText(), initial + "\n" + prefix);
+        edit.undo();
+        QCOMPARE(edit.toPlainText(), initial);
+    }
+
+    void splitListAndKeepOrdinaryText()
+    {
+        QTextEdit edit;
+        MarkdownEditor editor(&edit);
+        edit.setPlainText("1. onetwo");
+        auto cursor = edit.textCursor();
+        cursor.setPosition(6);
+        edit.setTextCursor(cursor);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QCOMPARE(edit.toPlainText(), "1. one\n2. two");
+        edit.setPlainText("Price - 2.50");
+        edit.moveCursor(QTextCursor::End);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QCOMPARE(edit.toPlainText(), "Price - 2.50\n");
+        QCOMPARE(Markdown::plainText("* **Bread**\n- Milk\n1. Total"), "• Bread\n• Milk\n1. Total");
+    }
+
+    void interactiveTasks()
+    {
+        const int id = db.createNote();
+        QVERIFY(id);
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        const QString initial = "- [x] **Bread**\n- [ ] Milk\n3. [X] Tea";
+        rows.front().text = initial;
+        MainWindow panel(rows);
+        panel.show();
+        auto* note = panel.findChild<NoteGroupManager*>()->window(id);
+        auto* source = note->findChild<QTextEdit*>();
+        auto* reading = source->findChild<QTextEdit*>("markdownReading");
+        auto* preview = panel.findChild<EmbeddedNoteWidget*>();
+        auto* panelText = preview->findChild<QTextEdit*>();
+        QCoreApplication::processEvents();
+        QCOMPARE(panelText->toPlainText(), "☑ Bread\n☐ Milk\n3. ☑ Tea");
+        QVERIFY(panelText->document()->find("Bread").charFormat().fontStrikeOut());
+        QCOMPARE(panelText->document()->find("Bread").charFormat().fontWeight(), int(QFont::Bold));
+        QVERIFY(!panelText->document()->find("Milk").charFormat().fontStrikeOut());
+
+        auto center = [](QTextEdit* edit, const QString& token) {
+            auto cursor = edit->document()->find(token, 0, QTextDocument::FindCaseSensitively);
+            const auto right = edit->cursorRect(cursor);
+            cursor.setPosition(cursor.selectionStart());
+            return right.united(edit->cursorRect(cursor)).center();
+        };
+        const auto point = panelText->viewport()->mapTo(preview, center(panelText, "☐"));
+        QTest::mouseClick(preview, Qt::LeftButton, Qt::NoModifier, point);
+        QVERIFY(db.loadNotes(rows));
+        QCOMPARE(rows.front().text, "- [x] **Bread**\n- [x] Milk\n3. [X] Tea");
+        QVERIFY(panelText->document()->find("Milk").charFormat().fontStrikeOut());
+        source->undo();
+        QCOMPARE(source->toPlainText(), initial);
+        note->activateWindow();
+        source->setFocus();
+        QTRY_VERIFY(source->hasFocus());
+        QTest::mouseClick(source->viewport(), Qt::LeftButton, Qt::NoModifier, center(source, "[X]"));
+        QCOMPARE(source->toPlainText(), "- [x] **Bread**\n- [ ] Milk\n3. [ ] Tea");
+        note->findChild<QLineEdit*>()->setFocus();
+        QTRY_VERIFY(reading->isVisible());
+        QTest::mouseClick(reading->viewport(), Qt::LeftButton, Qt::NoModifier, center(reading, "☑"));
+        QCOMPARE(source->toPlainText(), "- [ ] **Bread**\n- [ ] Milk\n3. [ ] Tea");
+        QVERIFY(db.loadNotes(rows));
+        QCOMPARE(rows.front().text, source->toPlainText());
+        QVERIFY(reading->isVisible());
+        QCOMPARE(reading->toPlainText(), "☐ Bread\n☐ Milk\n3. ☐ Tea");
+        QVERIFY(!reading->document()->find("Bread").charFormat().fontStrikeOut());
+        QTest::keyClick(reading, Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(reading->document()->find("Bread").charFormat().fontStrikeOut());
+        QVERIFY(db.loadNotes(rows));
+        QCOMPARE(rows.front().text, "- [x] **Bread**\n- [ ] Milk\n3. [ ] Tea");
+        QTest::mouseClick(reading->viewport(), Qt::LeftButton, Qt::NoModifier, center(reading, "Milk"));
+        QTRY_VERIFY(source->hasFocus());
+    }
+
     void markdownSyntax()
     {
         const QString source = "***Very good*** __blue__ ~~end~~ ==sun== `**literal**`";
@@ -56,7 +161,7 @@ private slots:
         QVERIFY(style("literal").fontFixedPitch());
         QCOMPARE(Markdown::plainText("**bold and *italic***"), "bold and italic");
         QCOMPARE(Markdown::plainText("\\*text literal\\*"), "*text literal*");
-        QCOMPARE(Markdown::plainText("**pending\n\n  * list\n"), "**pending\n\n  * list\n");
+        QCOMPARE(Markdown::plainText("**pending\n\n  * list\n"), "**pending\n\n  • list\n");
         QCOMPARE(Markdown::plainText("<b>text</b>"), "<b>text</b>");
         QCOMPARE(Markdown::plainText("==day==  **😊**"), "day  😊");
     }
@@ -653,16 +758,28 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(stack.order, QList<int>({root, separate, older, newer}));
 
+        // Selecting a parent must not raise its children over it.
+        QTest::mouseClick(parent->findChild<QLineEdit*>(), Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({separate, older, newer, root}));
+        groups->activate(older);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({separate, newer, root, older}));
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({separate, newer, root, older}));
+        groups->activate(newer);
         parent->close();
         stack.order.clear();
         groups->activate(root);
         QCoreApplication::processEvents();
-        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
+        QCOMPARE(stack.order, QList<int>({separate, older, newer, root}));
         groups->setAllVisible(false);
         stack.order.clear();
         groups->setAllVisible(true);
         QCoreApplication::processEvents();
-        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
+        QCOMPARE(stack.order, QList<int>({separate, older, newer, root}));
     }
 
     void rollAll()

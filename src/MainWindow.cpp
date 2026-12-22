@@ -328,6 +328,7 @@ NoteWidget* MainWindow::addNote(const NoteData& data)
     notesLayout->insertWidget(notesLayout->count() - 1, preview);
 
     groups->add(model, window);
+    connect(preview, &EmbeddedNoteWidget::taskClicked, window, &NoteWidget::toggleTask);
     connect(preview, &EmbeddedNoteWidget::activated, groups, &NoteGroupManager::activate);
     connect(window, &NoteView::noteDeleted, this, &MainWindow::onNoteDeleted);
     connect(preview, &NoteView::noteDeleted, this, &MainWindow::onNoteDeleted);

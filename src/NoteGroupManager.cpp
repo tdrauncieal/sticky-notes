@@ -2,6 +2,7 @@
 #include "NoteWidget.h"
 
 #include <QApplication>
+#include <QAbstractButton>
 #include <QEvent>
 #include <QScopedValueRollback>
 #include <QMenu>
@@ -63,8 +64,6 @@ bool NoteGroupManager::setParent(int child, int parent)
         return false;
     entries[child].model->note.parentId = parent;
     sync();
-    if (parent)
-        restoreStack();
     emit hierarchyChanged();
     return true;
 }
@@ -82,51 +81,26 @@ bool NoteGroupManager::eventFilter(QObject* watched, QEvent* event)
         return false;
     const bool click = event->type() == QEvent::MouseButtonPress;
     auto* note = qobject_cast<NoteWidget*>(click ? widget->window() : widget);
-    if (note && note->isVisible() && window(note->id()) == note) {
-        rememberActivation(note->id());
+    if (!note || !note->isVisible() || window(note->id()) != note)
+        return false;
+
+    // Toggling a group or rolling up its parent must not reorder the notes.
+    if (click && qobject_cast<QAbstractButton*>(widget))
+        return false;
+
+    // Only the selected window moves. Parent and child windows are peers.
+    stackingOrder.removeOne(note->id());
+    stackingOrder.append(note->id());
+    if (click) {
+        QScopedValueRollback guard(restoring, true);
+        note->raise();
     }
     return false;
-}
-
-void NoteGroupManager::rememberActivation(int id)
-{
-    // A parent brings its family forward without changing the sibling order.
-    QScopedValueRollback guard(restoring, true);
-    QList<int> children;
-    stackingOrder.removeIf([&](int other) {
-        if (other == id)
-            return true;
-        if (window(other)->data().parentId != id)
-            return false;
-        children.append(other);
-        return true;
-    });
-    stackingOrder.append(id);
-    stackingOrder.append(children);
-    for (int child : children)
-        if (window(child)->isVisible())
-            window(child)->raise();
 }
 
 void NoteGroupManager::restoreStack()
 {
     QScopedValueRollback guard(restoring, true);
-    // A pre-existing note can be linked to a newer parent. Place that
-    // parent below its first child without reordering unrelated siblings.
-    QSet<int> placed;
-    QList<int> ordered;
-    for (int id : stackingOrder) {
-        const int parent = window(id)->data().parentId;
-        if (parent && !placed.contains(parent)) {
-            ordered.append(parent);
-            placed.insert(parent);
-        }
-        if (!placed.contains(id)) {
-            ordered.append(id);
-            placed.insert(id);
-        }
-    }
-    stackingOrder = ordered;
     for (int id : stackingOrder)
         if (window(id)->isVisible())
             window(id)->raise();

@@ -72,13 +72,14 @@ NoteWidget::NoteWidget(NoteModel& source)
     editor->installEventFilter(this);
 
     editor->setPlainText(data().text);
-    auto* markdown = new MarkdownEditor(editor);
+    markdown = new MarkdownEditor(editor);
+    connect(markdown, &MarkdownEditor::taskToggled, this, &NoteWidget::save);
     editor->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(
         editor,
         &QTextEdit::customContextMenuRequested,
         this,
-        [this, markdown](const QPoint &pos)
+        [this](const QPoint &pos)
         {
             auto *menu =
                 editor->createStandardContextMenu();
@@ -136,6 +137,11 @@ NoteWidget::NoteWidget(NoteModel& source)
         {
             close();
         });
+}
+
+void NoteWidget::toggleTask(int blockNumber)
+{
+    markdown->toggleTask(blockNumber);
 }
 
 void NoteWidget::setGroupButton(int count, bool expanded)

@@ -6,6 +6,7 @@
 #include <QPushButton>
 #include <QHBoxLayout>
 #include <QPainter>
+#include <QMouseEvent>
 
 EmbeddedNoteWidget::EmbeddedNoteWidget(
     NoteModel& source,
@@ -125,6 +126,20 @@ void EmbeddedNoteWidget::updatePreview()
             break;
     }
     Markdown::render(editor->document(), Markdown::parse(end < 0 ? text : text.left(end) + "\n..."));
+}
+
+void EmbeddedNoteWidget::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton) {
+        const auto point = editor->viewport()->mapFrom(this, event->pos());
+        const int task = Markdown::taskAt(editor, point, true);
+        if (task >= 0) {
+            emit taskClicked(task);
+            event->accept();
+            return;
+        }
+    }
+    NoteView::mousePressEvent(event);
 }
 
 void EmbeddedNoteWidget::mouseDoubleClickEvent(

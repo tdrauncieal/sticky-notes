@@ -37,7 +37,6 @@ private:
     bool restoring = false;
     QTimer pendingRestore;
     bool eventFilter(QObject* watched, QEvent* event) override;
-    void rememberActivation(int id);
     void restoreStack();
     bool canLink(int child, int parent) const;
     void toggle(int id);

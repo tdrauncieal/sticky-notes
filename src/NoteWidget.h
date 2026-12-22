@@ -5,6 +5,7 @@
 #include <QPoint>
 #include <QSize>
 
+class MarkdownEditor;
 class QPushButton;
 class QTextEdit;
 class QWidget;
@@ -16,6 +17,7 @@ class NoteWidget : public NoteView
 
 public:
     explicit NoteWidget(NoteModel& model);
+    void toggleTask(int blockNumber);
     void setRolledUp(bool rolledUp);
     void setGroupButton(int count, bool expanded);
     bool save() { return model.save(); }
@@ -46,6 +48,7 @@ private:
     void addNoteActions(QMenu& menu);
 
 private:
+    MarkdownEditor* markdown;
     QPushButton *groupButton;
     QPushButton *rollButton;
     int expandedHeight = 0;
