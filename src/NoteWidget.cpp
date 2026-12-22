@@ -14,6 +14,8 @@
 #include <QLineEdit>
 #include <QPainterPath>
 #include <QRegion>
+#include <QApplication>
+#include <QClipboard>
 
 NoteWidget::NoteWidget(int id)
     : NoteView(id)
@@ -45,6 +47,12 @@ NoteWidget::NoteWidget(int id)
         {
             auto *menu =
                 editor->createStandardContextMenu();
+            
+            auto *plainPaste = menu->addAction("Paste Without Formatting");
+            connect(plainPaste, &QAction::triggered, this, [this]() {
+                const QClipboard *clipboard = QApplication::clipboard();
+                editor->insertPlainText(clipboard->text());
+            });
 
             menu->addSeparator();
             auto *noteMenu = menu->addMenu("Note actions");

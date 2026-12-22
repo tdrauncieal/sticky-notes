@@ -16,6 +16,8 @@
 #include <QLineEdit>
 #include <QVBoxLayout>
 #include <QScrollArea>
+#include <QSettings>
+#include <QPushButton>
 
 MainWindow::MainWindow()
 {
@@ -46,23 +48,55 @@ MainWindow::MainWindow()
     auto *layout =
         new QVBoxLayout(central);
 
-    layout->addWidget(searchEdit);
+    auto *topLayout =
+        new QHBoxLayout;
+
+    searchEdit = new QLineEdit;
+    searchEdit->setPlaceholderText(
+        "Search all notes...");
+
+    auto *newButton =
+        new QPushButton("+");
+
+    topLayout->addWidget(searchEdit);
+    topLayout->addWidget(newButton);
+
+    layout->addLayout(topLayout);
     layout->addWidget(scrollArea);
 
+    newButton->setFixedSize(40, 40);
+
+    QFont f = newButton->font();
+    f.setBold(true);
+    f.setPointSize(18);
+
+    newButton->setFont(f);
+
+    newButton->setStyleSheet(R"(
+        QPushButton {
+            font-size: 22px;
+            font-weight: bold;
+            border-radius: 20px;
+            min-width: 40px;
+            min-height: 40px;
+        }
+
+        QPushButton:hover {
+            background: palette(highlight);
+        }
+
+        QPushButton:pressed {
+            padding-top: 1px;
+            padding-left: 1px;
+        }
+    )");
+
+    connect(newButton,
+        &QPushButton::clicked,
+        this,
+        &MainWindow::createNote);
+
     setCentralWidget(central);
-
-    //
-    // Classic menu
-    //
-    auto *action =
-        new QAction("New note", this);
-
-    menuBar()->addAction(action);
-
-    connect(action,
-            &QAction::triggered,
-            this,
-            &MainWindow::createNote);
 
     //
     // System Tray
@@ -76,6 +110,11 @@ MainWindow::MainWindow()
     );
 
     auto *trayMenu = new QMenu(this);
+
+    auto *panelAction =
+        trayMenu->addAction("Show panel");
+
+    trayMenu->addSeparator();
 
     auto *newAction =
         trayMenu->addAction("New note");
@@ -124,6 +163,39 @@ MainWindow::MainWindow()
             this,
             &MainWindow::filterNotes);
 
+    connect(panelAction,
+            &QAction::triggered,
+            this,
+            [this]()
+            {
+                QSettings settings(
+                    "sticky-notes",
+                    "sticky-notes");
+
+                settings.setValue(
+                    "mainwindow/visible",
+                    true);
+
+                showNormal();
+                raise();
+                activateWindow();
+            });
+
+    connect(qApp,
+            &QApplication::aboutToQuit,
+            this,
+            [this]()
+            {
+                QSettings settings(
+                    "sticky-notes",
+                    "sticky-notes");
+
+                restoreGeometry(
+                    settings.value(
+                        "mainwindow/geometry")
+                            .toByteArray());
+            });
+
     trayIcon->setContextMenu(trayMenu);
     trayIcon->show();
 
@@ -141,6 +213,7 @@ MainWindow::MainWindow()
         note->setText(n.text);
         note->setColor(n.color);
         note->setTitle(n.title);
+        note->setFavorite(n.favorite);
 
         note->move(n.x, n.y);
         note->resize(n.width, n.height);
@@ -152,13 +225,30 @@ MainWindow::MainWindow()
                 &NoteView::noteChanged,
                 this,
                 &MainWindow::refreshEmbeddedNotes);
+
+        connect(note,
+                &NoteView::contentUpdated,
+                this,
+                &MainWindow::updateEmbeddedNote);
+
         addEmbeddedNote(note);
     }
 
-    //
-    // Optional: hide the main window
-    //
-    hide();
+    refreshEmbeddedNotes();
+
+    QSettings settings(
+        "sticky-notes",
+        "sticky-notes");
+
+    restoreGeometry(
+        settings.value(
+            "mainwindow/geometry")
+                .toByteArray());
+
+    m_initiallyVisible =
+        settings.value(
+            "mainwindow/visible",
+            true).toBool();
 }
 
 void MainWindow::createNote()
@@ -247,6 +337,8 @@ void MainWindow::addEmbeddedNote(
     embedded->setColor(
         source->color());
 
+    embedded->setFavorite(source->isFavorite());
+
     notesLayout->insertWidget(
         notesLayout->count() - 1,
         embedded);
@@ -275,6 +367,19 @@ void MainWindow::addEmbeddedNote(
             note->raise();
             note->activateWindow();
         });
+
+    connect(embedded,
+            &NoteView::favoriteChanged,
+            this,
+            [this](int id, bool value)
+            {
+                auto *note = findNote(id);
+                if (!note)
+                    return;
+
+                note->setFavorite(value);
+                refreshEmbeddedNotes();
+            });
 }
 
 void MainWindow::filterNotes()
@@ -314,28 +419,55 @@ NoteWidget* MainWindow::findNote(int id) const
     return nullptr;
 }
 
+void MainWindow::sortNotes()
+{
+    std::stable_sort(
+        notes.begin(),
+        notes.end(),
+        [](const NoteWidget *a,
+           const NoteWidget *b)
+        {
+            return a->isFavorite() >
+                   b->isFavorite();
+        });
+}
+
 void MainWindow::refreshEmbeddedNotes()
 {
-    for(auto *note : embeddedNotes)
-        delete note;
+    sortNotes();
 
-    embeddedNotes.clear();
+    while (notesLayout->count() > 1)
+    {
+        notesLayout->takeAt(0);
+    }
 
-    for(auto *note : notes)
-        addEmbeddedNote(note);
+    for (auto *source : notes)
+    {
+        auto *embedded =
+            findEmbedded(source->id());
+
+        if (!embedded)
+            continue;
+
+        embedded->setTitle(source->title());
+        embedded->setText(source->text());
+        embedded->setColor(source->color());
+        embedded->setFavorite(source->isFavorite());
+
+        notesLayout->insertWidget(
+            notesLayout->count() - 1,
+            embedded);
+    }
 
     filterNotes();
 }
 
 void MainWindow::onNoteDeleted(int id)
 {
-    //
-    // delete NoteWidget
-    //
     auto it =
         std::remove_if(
-            notes.begin(),
-            notes.end(),
+            embeddedNotes.begin(),
+            embeddedNotes.end(),
             [id](auto *note)
             {
                 if (note->id() != id)
@@ -347,10 +479,53 @@ void MainWindow::onNoteDeleted(int id)
                 return true;
             });
 
-    notes.erase(it, notes.end());
+    embeddedNotes.erase(
+        it,
+        embeddedNotes.end());
+}
 
-    //
-    // rebuild previews
-    //
-    refreshEmbeddedNotes();
+EmbeddedNoteWidget* MainWindow::findEmbedded(int id) const
+{
+    for (auto *note : embeddedNotes)
+    {
+        if (note->id() == id)
+            return note;
+    }
+
+    return nullptr;
+}
+
+void MainWindow::closeEvent(
+    QCloseEvent *event)
+{
+    QSettings settings(
+        "sticky-notes",
+        "sticky-notes");
+
+    settings.setValue(
+        "mainwindow/geometry",
+        saveGeometry());
+
+    settings.setValue(
+        "mainwindow/visible",
+        false);
+    // hide();quitAction
+    // event->ignore();
+}
+
+bool MainWindow::isInitiallyVisible() const
+{
+    return m_initiallyVisible;
+}
+
+void MainWindow::updateEmbeddedNote(int id)
+{
+    auto *note = findNote(id);
+    auto *embedded = findEmbedded(id);
+
+    if (!note || !embedded)
+        return;
+
+    embedded->setTitle(note->title());
+    embedded->setText(note->text());
 }

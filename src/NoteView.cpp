@@ -18,6 +18,7 @@ NoteView::NoteView(int id, QWidget *parent)
     lastSavedTitle.clear();
     lastSavedText.clear();
     lastSavedColor = currentColor;
+    lastSaveFavorite = favorite;
 
     auto *layout = new QVBoxLayout(this);
 
@@ -60,6 +61,22 @@ NoteView::NoteView(int id, QWidget *parent)
             titleEdit->setReadOnly(true);
             NoteView::save();
         });
+
+    connect(titleEdit,
+            &QLineEdit::textChanged,
+            this,
+            [this]()
+            {
+                emit contentUpdated(m_id);
+            });
+
+    connect(editor,
+            &QTextEdit::textChanged,
+            this,
+            [this]()
+            {
+                emit contentUpdated(m_id);
+            });
 
     auto *timer = new QTimer(this);
 
@@ -194,7 +211,8 @@ void NoteView::save()
 
     if (title == lastSavedTitle &&
         text == lastSavedText &&
-        currentColor == lastSavedColor)
+        currentColor == lastSavedColor &&
+        favorite == lastSaveFavorite)
     {
         return;
     }
@@ -205,29 +223,48 @@ void NoteView::save()
     n.title = titleEdit->text();
     n.text = editor->toPlainText();
     n.color = currentColor;
+    n.favorite = favorite;
 
     Database::instance().saveContent(n);
 
     lastSavedTitle = title;
     lastSavedText = text;
     lastSavedColor = currentColor;
+    lastSaveFavorite = favorite;
 
     emit noteChanged();
 }
 
 void NoteView::deleteNote()
 {
-    auto reply =
-        QMessageBox::question(
-            this,
-            "Delete",
-            "Delete this note?"
-        );
+    // if (editor->toPlainText().isEmpty() /*&&
+    //     !titleEdit->text().isEmpty()*/)
+    // {
+        auto reply =
+            QMessageBox::question(
+                this,
+                "Delete",
+                "Delete this note?");
 
-    if (reply != QMessageBox::Yes)
-        return;
+        if (reply != QMessageBox::Yes)
+            return;
+    // }
 
     Database::instance().deleteNote(m_id);
 
     emit noteDeleted(m_id);
+}
+
+bool NoteView::isFavorite() const
+{
+    return favorite;
+}
+
+void NoteView::setFavorite(bool value)
+{
+    if (favorite == value)
+        return;
+
+    favorite = value;
+    emit favoriteChanged(m_id, value);
 }

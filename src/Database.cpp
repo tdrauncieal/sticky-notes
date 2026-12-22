@@ -15,37 +15,45 @@ Database& Database::instance()
     return d;
 }
 
-bool Database::open()
+bool Database::open(const QString& directory)
 {
-    auto path =
-        QStandardPaths::writableLocation(
-            QStandardPaths::AppDataLocation);
+    const QString path = directory.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        : directory;
 
-    QDir().mkpath(path);
-
-    db = QSqlDatabase::addDatabase("QSQLITE");
-    db.setDatabaseName(path + "/notes.db");
-
-    if (!db.open())
+    if (path.isEmpty() || !QDir().mkpath(path)) {
+        qCritical() << "Cannot create database directory:" << path;
         return false;
+    }
 
-    QSqlQuery q;
+    const QString databasePath = QDir(path).absoluteFilePath("notes.db");
+    db = QSqlDatabase::addDatabase("QSQLITE");
+    db.setDatabaseName(databasePath);
 
-    qDebug() << "Database opened at" << path;
+    if (!db.open()) {
+        qCritical() << "Cannot open database at" << databasePath << db.lastError().text();
+        return false;
+    }
+
+    QSqlQuery q(db);
     if (!q.exec(R"(
         CREATE TABLE IF NOT EXISTS notes(
             id INTEGER PRIMARY KEY,
             title TEXT,
             text TEXT,
+            favorite INTEGER DEFAULT 0,
             x INTEGER,
             y INTEGER,
             w INTEGER,
             h INTEGER,
             color TEXT DEFAULT '#FFF59D'
         )
-    )"))
-        qDebug() << q.lastError().text();
+    )")) {
+        qCritical() << "Cannot initialize database at" << databasePath << q.lastError().text();
+        return false;
+    }
 
+    qDebug() << "Database opened at" << databasePath;
     return true;
 }
 
@@ -62,6 +70,7 @@ std::vector<NoteData> Database::loadNotes()
         n.id=q.value("id").toInt();
         n.title=q.value("title").toString();
         n.text=q.value("text").toString();
+        n.favorite = q.value("favorite").toBool();
         n.x=q.value("x").toInt();
         n.y=q.value("y").toInt();
         n.width=q.value("w").toInt();
@@ -94,13 +103,15 @@ void Database::saveContent(const NoteData& n)
 
     q.prepare(
         "UPDATE notes SET "
-        "title=?,text=?,color=? "
+        "title=?,text=?,color=?,favorite=? "
         "WHERE id=?"
     );
 
+    qDebug() << "favorite(" << n.id << "): " << n.favorite;
     q.addBindValue(n.title);
     q.addBindValue(n.text);
     q.addBindValue(n.color);
+    q.addBindValue(n.favorite);
     q.addBindValue(n.id);
 
     q.exec();

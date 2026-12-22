@@ -22,7 +22,24 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
     //     style()->standardIcon(
     //         QStyle::SP_TrashIcon));
 
+    favoriteButton =
+        new QPushButton("☆");
+
+    favoriteButton->setFixedSize(20, 20);
+
+    handleLayout->addWidget(favoriteButton, 0);
     handleLayout->addWidget(deleteButton, 0);
+
+    connect(
+        favoriteButton,
+        &QPushButton::clicked,
+        this,
+        [this]()
+        {
+            setFavorite(!isFavorite());
+        });
+
+    updateFavoriteIcon();
 
     connect(deleteButton,
             &QPushButton::clicked,
@@ -83,4 +100,18 @@ void EmbeddedNoteWidget::mouseDoubleClickEvent(
     emit activated(id());
 
     NoteView::mouseDoubleClickEvent(event);
+}
+
+void EmbeddedNoteWidget::updateFavoriteIcon()
+{
+    favoriteButton->setText(
+        isFavorite()
+            ? "★"
+            : "☆");
+}
+
+void EmbeddedNoteWidget::setFavorite(bool value)
+{
+    updateFavoriteIcon();
+    NoteView::setFavorite(value);
 }

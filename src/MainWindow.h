@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QCloseEvent>
 #include <vector>
 
 class NoteWidget;
@@ -16,6 +17,10 @@ class MainWindow : public QMainWindow
 
 public:
     MainWindow();
+    bool isInitiallyVisible() const;
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private slots:
     void createNote();
@@ -24,11 +29,15 @@ private slots:
     void searchNotes();
     void filterNotes();
     void refreshEmbeddedNotes();
+    void updateEmbeddedNote(int id);
     void onNoteDeleted(int id);
 
 private:
     void addEmbeddedNote(NoteWidget *source);
     NoteWidget* findNote(int id) const;
+    EmbeddedNoteWidget* findEmbedded(int id) const;
+    void sortNotes();
+    void saveSettings();
 
 private:
     std::vector<NoteWidget*> notes;
@@ -38,4 +47,5 @@ private:
     QScrollArea *scrollArea;
     QWidget *notesContainer;
     QVBoxLayout *notesLayout;
+    bool m_initiallyVisible = true;
 };

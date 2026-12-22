@@ -25,9 +25,14 @@ public:
     virtual void setText(const QString& text);
     void setColor(const QString& color);
 
+    bool isFavorite() const;
+    virtual void setFavorite(bool value);
+
 signals:
     void noteChanged();
     void noteDeleted(int id);
+    void favoriteChanged(int id, bool value);
+    void contentUpdated(int id);
 
 public slots:
     virtual void save();
@@ -56,4 +61,7 @@ protected:
     QString lastSavedTitle;
     QString lastSavedText;
     QString lastSavedColor;
+
+    bool favorite = false;
+    bool lastSaveFavorite = false;
 };

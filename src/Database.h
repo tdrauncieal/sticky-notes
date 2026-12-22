@@ -9,6 +9,7 @@ struct NoteData
     int id;
     QString title;
     QString text;
+    bool favorite = false;
     int x;
     int y;
     int width;
@@ -21,7 +22,7 @@ class Database
 public:
     static Database& instance();
 
-    bool open();
+    bool open(const QString& directory = {});
 
     std::vector<NoteData> loadNotes();
 
