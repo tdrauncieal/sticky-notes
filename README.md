@@ -10,10 +10,14 @@ Notes are stored locally. The default interface language is English.
 
 ## Demo
 
-[![Sticky Notes showing a project checklist, linked subnotes and the search panel](docs/demo/cover.png)](docs/demo/sticky-notes.mp4)
+[![Sticky Notes showing a project checklist, linked subnotes and the search panel](docs/demo/cover.png)][demo-video]
 
-[Watch the 57-second demo](docs/demo/sticky-notes.mp4) (MP4, 1.1 MB) to see
+[Watch the 57-second demo][demo-video] (MP4, 1.1 MB) to see
 how to group notes, format text, check off tasks and follow links.
+
+[Download the MP4 from GitHub](https://raw.githubusercontent.com/tdrauncieal/sticky-notes/master/docs/demo/sticky-notes.mp4)
+
+[demo-video]: https://cdn.jsdelivr.net/gh/tdrauncieal/sticky-notes@master/docs/demo/sticky-notes.mp4
 
 ## Install for the current user
 
