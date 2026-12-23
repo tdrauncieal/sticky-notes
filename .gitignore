@@ -1,0 +1,13 @@
+/build*/
+/cmake-build-*/
+/.vscode/
+/.idea/
+/CMakeUserPresets.json
+/compile_commands.json
+*.user
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+/.bash_history
+/sqlite3 *

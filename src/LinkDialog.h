@@ -9,6 +9,7 @@ class QComboBox;
 
 class LinkDialog : public QDialog
 {
+    Q_OBJECT
 public:
     LinkDialog(QWidget* parent, const QString& label, const QString& target, bool editing,
                const QList<NoteTarget>& notes = {});

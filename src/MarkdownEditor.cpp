@@ -53,10 +53,10 @@ struct Command {
     const char* shortcut;
 };
 constexpr Command commands[] = {
-    {"Bold", "**", "Ctrl+B"}, {"Italic", "*", "Ctrl+I"},
-    {"Underline", "__", "Ctrl+U"}, {"Strikethrough", "~~", "Ctrl+Shift+S"},
-    {"Highlight", "==", "Ctrl+Shift+H"}, {"Code", "`", "Ctrl+E"},
-    {"Clear formatting", "", "Ctrl+\\"}
+    {QT_TRANSLATE_NOOP("MarkdownEditor", "Bold"), "**", "Ctrl+B"}, {QT_TRANSLATE_NOOP("MarkdownEditor", "Italic"), "*", "Ctrl+I"},
+    {QT_TRANSLATE_NOOP("MarkdownEditor", "Underline"), "__", "Ctrl+U"}, {QT_TRANSLATE_NOOP("MarkdownEditor", "Strikethrough"), "~~", "Ctrl+Shift+S"},
+    {QT_TRANSLATE_NOOP("MarkdownEditor", "Highlight"), "==", "Ctrl+Shift+H"}, {QT_TRANSLATE_NOOP("MarkdownEditor", "Code"), "`", "Ctrl+E"},
+    {QT_TRANSLATE_NOOP("MarkdownEditor", "Clear formatting"), "", "Ctrl+\\"}
 };
 
 }
@@ -143,7 +143,7 @@ MarkdownEditor::MarkdownEditor(QTextEdit* editor, NoteGroupManager* manager, int
     });
 
     for (auto command : commands) {
-        auto* action = new QAction(QString::fromUtf8(command.name), source);
+        auto* action = new QAction(tr(command.name), source);
         action->setShortcut(QKeySequence(command.shortcut));
         action->setShortcutContext(Qt::WidgetShortcut);
         connect(action, &QAction::triggered, this, [this, command] { toggle(command.marker); });
@@ -351,9 +351,9 @@ bool MarkdownEditor::eventFilter(QObject* watched, QEvent* event)
 
 void MarkdownEditor::addActions(QMenu* menu, QPoint pos)
 {
-    auto* format = menu->addMenu("Format");
+    auto* format = menu->addMenu(tr("Format"));
     format->addActions(actions);
-    auto* copy = menu->addAction("Copy without formatting", this, [this] {
+    auto* copy = menu->addAction(tr("Copy without formatting"), this, [this] {
         const auto cursor = source->textCursor();
         const auto parsed = Markdown::parse(source->toPlainText());
         // Interpret partial selections in context, including literal code spans.
@@ -364,7 +364,7 @@ void MarkdownEditor::addActions(QMenu* menu, QPoint pos)
         QApplication::clipboard()->setText(parsed.text.mid(first - begin, last - first));
     });
     copy->setEnabled(source->textCursor().hasSelection());
-    menu->addAction("Paste without formatting", this, [this] {
+    menu->addAction(tr("Paste without formatting"), this, [this] {
         source->insertPlainText(Markdown::plainText(QApplication::clipboard()->text()));
     });
     menu->addSeparator();
@@ -484,16 +484,16 @@ void MarkdownEditor::editLink(const TextLink& link)
         target = link.target;
     } else {
         if (label.contains(QChar::ParagraphSeparator) || label.contains(QChar::LineSeparator)) {
-            QMessageBox::information(source, "Hyperlink",
-                                     "Select text on a single line to insert a link.");
+            QMessageBox::information(source, tr("Hyperlink"),
+                                     tr("Select text on a single line to insert a link."));
             return;
         }
-        if (LinkHandler::valid(label)) {
+        if (LinkHandler::valid(label) || !LinkHandler::localPath(label).isEmpty()) {
             target = label;
             label.clear();
         } else {
             const auto clipboard = QApplication::clipboard()->text().trimmed();
-            if (LinkHandler::valid(clipboard))
+            if (LinkHandler::valid(clipboard) || !LinkHandler::localPath(clipboard).isEmpty())
                 target = clipboard;
         }
     }
@@ -514,11 +514,11 @@ void MarkdownEditor::linkActions(QMenu* menu, const TextLink& link)
 {
     if (link)
         LinkHandler::addActions(menu, source, link.target, groups);
-    auto* edit = menu->addAction(link ? "Edit link…" : "Insert link…", this,
+    auto* edit = menu->addAction(link ? tr("Edit link…") : tr("Insert link…"), this,
                                  [this, link] { editLink(link); });
     edit->setShortcut(QKeySequence("Ctrl+K"));
     if (link) {
-        menu->addAction("Remove link", this, [this, link] {
+        menu->addAction(tr("Remove link"), this, [this, link] {
             auto cursor = source->textCursor();
             cursor.setPosition(link.start);
             cursor.setPosition(link.end, QTextCursor::KeepAnchor);

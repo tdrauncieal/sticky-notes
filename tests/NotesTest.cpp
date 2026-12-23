@@ -1,3 +1,4 @@
+#include "LinkDialog.h"
 #include "EmbeddedNoteWidget.h"
 #include "MainWindow.h"
 #include "Markdown.h"
@@ -210,7 +211,7 @@ private slots:
         QVERIFY(!LinkHandler::valid(u"https://user:pass@example.org"));
         QVERIFY(!LinkHandler::valid(u"https://"));
         QVERIFY(!LinkHandler::valid(u"javascript:alert(1)"));
-        QVERIFY(Markdown::parse("[local](file:///tmp/a)").links.isEmpty());
+        QCOMPARE(Markdown::parse("[local](file:///tmp/a)").text, "local");
         QCOMPARE(Markdown::plainText("[A\\[1\\]](https://example.org)"), "A[1]");
         NoteData data;
         data.text = "See [Guide](https://example.org/doc)";
@@ -222,6 +223,64 @@ private slots:
         auto* list = search.findChild<QListWidget*>();
         QCOMPARE(list->count(), 1);
         QCOMPARE(list->itemWidget(list->item(0))->findChildren<QLabel*>().last()->text(), "See Guide");
+    }
+
+    void localLinks()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString name = "Résumé [1] (final) #50%.txt";
+        QFile file(dir.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QDesktopServices::setUrlHandler("file", this, "captureLink");
+        const auto cleanup = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        opened.clear();
+        for (bool folder : {false, true}) {
+            const auto path = folder ? dir.path() : file.fileName();
+            LinkDialog dialog(nullptr, folder ? "Project" : "", {}, false);
+            auto* type = dialog.findChild<QComboBox*>("linkType");
+            auto* ok = dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            type->setCurrentIndex(folder ? 3 : 2);
+            auto* field = dialog.findChild<QLineEdit*>("linkTarget");
+            field->setText(folder ? file.fileName() : dir.path());
+            QVERIFY(!ok->isEnabled());
+            field->setText(path);
+            QVERIFY(ok->isEnabled());
+            const auto parsed = Markdown::parse(dialog.markdown());
+            QCOMPARE(parsed.text, folder ? QString("Project") : name);
+            QCOMPARE(parsed.links.size(), 1);
+            const auto url = parsed.links.first().target;
+            QCOMPARE(LinkHandler::localPath(url), path + (folder ? "/" : ""));
+            LinkDialog edit(nullptr, parsed.text, url, true);
+            QCOMPARE(edit.markdown(), dialog.markdown());
+            QCOMPARE(edit.findChild<QComboBox*>("linkType")->currentIndex(), type->currentIndex());
+            LinkHandler::open(nullptr, url, nullptr);
+            QVERIFY(!opened.isEmpty());
+            QCOMPARE(opened.last().toLocalFile(), LinkHandler::localPath(url));
+        }
+        QCOMPARE(opened.size(), 2);
+        QVERIFY(file.remove());
+        QVERIFY(!LinkHandler::localError(file.fileName()).isEmpty());
+    }
+
+    void unsafeLocalLinks()
+    {
+        for (const QString address : {"file://host/share", "file:relative", "file:////host/a",
+                                      "file:///%2Fhost/a", "file:///tmp/%00", "file:///tmp/a?x"})
+            QVERIFY(Markdown::parse(LinkHandler::markdown("test", address)).links.isEmpty());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile script(dir.filePath("launch.desktop"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.close();
+        QVERIFY(!LinkHandler::localError(script.fileName()).isEmpty());
+        const auto alias = dir.filePath("alias.txt");
+        QVERIFY(script.link(alias));
+        QVERIFY(!LinkHandler::localError(alias).isEmpty());
+        QVERIFY(script.rename(dir.filePath("binary")));
+        QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        QVERIFY(!LinkHandler::localError(script.fileName()).isEmpty());
     }
 
     void webLinkClicks()

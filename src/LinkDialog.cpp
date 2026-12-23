@@ -3,17 +3,30 @@
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QUrl>
 #include <QLabel>
 #include <QComboBox>
 #include <QListWidget>
 #include <QLineEdit>
 #include <QPushButton>
 
+namespace {
+enum Kind { Web, Note, File, Folder };
+
+QString localAddress(const QString& path)
+{
+    return QString::fromLatin1(QUrl::fromLocalFile(path).toEncoded())
+        .replace("(", "%28").replace(")", "%29");
+}
+}
+
 LinkDialog::LinkDialog(QWidget* parent, const QString& label, const QString& target, bool editing,
                        const QList<NoteTarget>& notes)
     : QDialog(parent), description(new QLineEdit(label, this)), address(new QLineEdit(target, this))
 {
-    setWindowTitle(editing ? "Edit hyperlink" : "Insert hyperlink");
+    setWindowTitle(editing ? tr("Edit hyperlink") : tr("Insert hyperlink"));
     setMinimumWidth(390);
     setStyleSheet(R"(
         QWidget { background: palette(window); color: palette(window-text); }
@@ -31,21 +44,38 @@ LinkDialog::LinkDialog(QWidget* parent, const QString& label, const QString& tar
     )");
     description->setObjectName("linkLabel");
     address->setObjectName("linkTarget");
-    description->setPlaceholderText("Leave blank to display the address");
+    description->setPlaceholderText(tr("Leave blank to display the address"));
     address->setPlaceholderText("https://example.com");
     auto* layout = new QFormLayout(this);
     type = new QComboBox(this);
     type->setObjectName("linkType");
-    type->addItems({"Web page", "Existing note"});
+    type->addItems({tr("Web page"), tr("Existing note"), tr("Local file"), tr("Local folder")});
     const bool internal = LinkHandler::internal(target);
-    type->setCurrentIndex(internal ? 1 : 0);
-    layout->addRow("Type", type);
-    layout->addRow("Text", description);
-    auto* webLabel = new QLabel("Address", this);
-    layout->addRow(webLabel, address);
+    const auto path = LinkHandler::localPath(target);
+    if (!path.isEmpty())
+        address->setText(path);
+    type->setCurrentIndex(internal ? Note : path.isEmpty() ? Web :
+                          QFileInfo(path).isDir() || path.endsWith('/') ? Folder : File);
+    layout->addRow(tr("Type"), type);
+    layout->addRow(tr("Text"), description);
+    auto* webLabel = new QLabel(tr("Address"), this);
+    auto* browse = new QPushButton(tr("Browse…"), this);
+    browse->setAutoDefault(false);
+    auto* row = new QHBoxLayout;
+    row->addWidget(address);
+    row->addWidget(browse);
+    layout->addRow(webLabel, row);
+    connect(browse, &QPushButton::clicked, this, [this] {
+        const QString initial = QDir::isAbsolutePath(address->text()) ? address->text() : QString();
+        const auto selected = type->currentIndex() == Folder
+            ? QFileDialog::getExistingDirectory(this, tr("Choose a folder"), initial)
+            : QFileDialog::getOpenFileName(this, tr("Choose a file"), initial);
+        if (!selected.isEmpty())
+            address->setText(selected);
+    });
     auto* filter = new QLineEdit(this);
     filter->setObjectName("noteFilter");
-    filter->setPlaceholderText("Search titles and content…");
+    filter->setPlaceholderText(tr("Search titles and content…"));
     layout->addRow(filter);
     destinations = new QListWidget(this);
     destinations->setObjectName("noteTargets");
@@ -65,36 +95,57 @@ LinkDialog::LinkDialog(QWidget* parent, const QString& label, const QString& tar
     destinations->setCurrentRow(current);
     if (target.startsWith("note-title:"))
         filter->setText(target.mid(11));
-    auto* hint = new QLabel("Enter a valid HTTP or HTTPS address without credentials.", this);
+    auto* hint = new QLabel(tr("Enter a valid HTTP or HTTPS address without credentials."), this);
     layout->addRow(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    buttons->button(QDialogButtonBox::Cancel)->setText("Cancel");
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancel"));
     auto* ok = buttons->button(QDialogButtonBox::Ok);
-    ok->setText("OK");
+    ok->setText(tr("OK"));
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto validate = [this, ok, hint] {
-        const bool web = type->currentIndex() == 0;
+        const auto kind = type->currentIndex();
+        if (kind == File || kind == Folder) {
+            const auto path = address->text();
+            QString error;
+            if (!QDir::isAbsolutePath(path) || LinkHandler::localPath(localAddress(path)) != path)
+                error = tr("Choose an absolute local path.");
+            else {
+                error = LinkHandler::localError(path);
+                if (error.isEmpty() && QFileInfo(path).isDir() != (kind == Folder))
+                    error = kind == Folder ? tr("Choose a folder.") : tr("Choose a file.");
+            }
+            ok->setEnabled(error.isEmpty());
+            hint->setText(error);
+            hint->setVisible(!error.isEmpty());
+            return;
+        }
+        const bool web = kind == Web;
         const auto* item = destinations->currentItem();
         const bool valid = web ? LinkHandler::valid(address->text().trimmed())
                                : item && !item->isHidden();
         ok->setEnabled(valid);
-        hint->setText(web ? "Enter a valid HTTP or HTTPS address without credentials."
-                          : destinations->count() ? "Choose a note from the list."
-                                                  : "There are no other notes in this database.");
+        hint->setText(web ? tr("Enter a valid HTTP or HTTPS address without credentials.")
+                          : destinations->count() ? tr("Choose a note from the list.")
+                                                  : tr("There are no other notes in this database."));
         hint->setVisible(!valid);
     };
-    auto updateType = [this, webLabel, filter, validate] {
-        const bool web = type->currentIndex() == 0;
-        webLabel->setVisible(web);
-        address->setVisible(web);
-        filter->setVisible(!web);
-        destinations->setVisible(!web);
-        description->setPlaceholderText(web ? "Use the address" : "Use the note title");
+    auto updateType = [this, webLabel, browse, filter, validate] {
+        const bool note = type->currentIndex() == Note;
+        const bool local = type->currentIndex() == File || type->currentIndex() == Folder;
+        webLabel->setText(local ? tr("Path") : tr("Address"));
+        webLabel->setVisible(!note);
+        address->setVisible(!note);
+        address->setPlaceholderText(local ? tr("Absolute path") : "https://example.com");
+        browse->setVisible(local);
+        filter->setVisible(note);
+        destinations->setVisible(note);
+        description->setPlaceholderText(local ? tr("Use the name") :
+                                        note ? tr("Use the note title") : tr("Use the address"));
         validate();
         adjustSize();
-        if (!web)
+        if (note)
             filter->setFocus();
     };
     auto search = [this, filter, validate] {
@@ -131,7 +182,18 @@ LinkDialog::LinkDialog(QWidget* parent, const QString& label, const QString& tar
 QString LinkDialog::markdown() const
 {
     QString label = description->text().trimmed();
-    if (type->currentIndex() == 1) {
+    if (type->currentIndex() == File || type->currentIndex() == Folder) {
+        QString path = address->text();
+        if (label.isEmpty()) {
+            label = QFileInfo(QDir::cleanPath(path)).fileName();
+            if (label.isEmpty())
+                label = path;
+        }
+        if (type->currentIndex() == Folder && !path.endsWith('/'))
+            path += '/';
+        return LinkHandler::markdown(label, localAddress(path));
+    }
+    if (type->currentIndex() == Note) {
         const auto* note = destinations->currentItem();
         if (!note || note->isHidden())
             return {};

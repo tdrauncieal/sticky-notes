@@ -30,7 +30,7 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
         new QPushButton("🗑");
 
     deleteButton->setFixedSize(20, 20);
-    deleteButton->setToolTip("Delete note");
+    deleteButton->setToolTip(tr("Delete note"));
 
     favoriteButton =
         new QPushButton("☆");
@@ -97,8 +97,8 @@ void EmbeddedNoteWidget::setGroupInfo(int count, int matches, bool searching)
     groupButton->setText((open ? QString("▾ ") : QString("▸ ")) + label);
     groupButton->setFixedWidth(groupButton->fontMetrics().horizontalAdvance(groupButton->text()) + 10);
     groupButton->setEnabled(!searching);
-    const QString action = searching ? "Subnotes matching the search"
-        : open ? "Collapse subnotes in the panel" : "Expand subnotes in the panel";
+    const QString action = searching ? tr("Subnotes matching the search")
+        : open ? tr("Collapse subnotes in the panel") : tr("Expand subnotes in the panel");
     groupButton->setAccessibleName(action + " (" + label + ")");
     groupButton->setToolTip(action);
 }

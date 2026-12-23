@@ -12,13 +12,13 @@
 SearchDialog::SearchDialog(QWidget *parent)
     : QDialog(parent)
 {
-    setWindowTitle("Search notes");
+    setWindowTitle(tr("Search notes"));
 
     resize(500, 400);
 
     searchEdit = new QLineEdit(this);
     searchEdit->setPlaceholderText(
-        "Search titles and content...");
+        tr("Search titles and content..."));
 
     results = new QListWidget(this);
 
@@ -65,7 +65,7 @@ void SearchDialog::filter()
     for (const auto& note : m_notes) {
         if (!note.parentId) {
             const QString title = note.title.trimmed();
-            parents.insert(note.id, title.isEmpty() ? QString("Note #%1").arg(note.id) : title);
+            parents.insert(note.id, title.isEmpty() ? tr("Note #%1").arg(note.id) : title);
         }
     }
 
@@ -78,7 +78,7 @@ void SearchDialog::filter()
             note.title.trimmed();
 
         if (title.isEmpty())
-            title = "(Untitled)";
+            title = tr("(Untitled)");
 
         if (note.parentId)
             title = parents.value(note.parentId) + " › " + title;

@@ -88,7 +88,7 @@ NoteWidget::NoteWidget(NoteModel& source, NoteGroupManager* groups)
             menu->addSeparator();
             markdown->addActions(menu, pos);
             menu->addSeparator();
-            auto *noteMenu = menu->addMenu("Note actions");
+            auto *noteMenu = menu->addMenu(tr("Note actions"));
 
             addNoteActions(*noteMenu);
 
@@ -152,9 +152,9 @@ void NoteWidget::setGroupButton(int count, bool expanded)
         return;
     groupButton->setText(QString::number(count));
     groupButton->setFixedWidth(24 + groupButton->fontMetrics().horizontalAdvance(groupButton->text()));
-    const QString label = expanded ? "Hide subnotes" : "Show subnotes";
+    const QString label = expanded ? tr("Hide subnotes") : tr("Show subnotes");
     groupButton->setAccessibleName(label);
-    groupButton->setToolTip(label + " · Right-click to manage");
+    groupButton->setToolTip(tr("%1 · Right-click to manage").arg(label));
 }
 
 void NoteWidget::setRolledUp(bool rolledUp)
@@ -184,10 +184,10 @@ void NoteWidget::applyRollState(bool rolledUp)
     }
 
     rollButton->setText(rolledUp ? "▾" : "▴");
-    rollButton->setAccessibleName(rolledUp ? "Expand note" : "Roll up note");
+    rollButton->setAccessibleName(rolledUp ? tr("Expand note") : tr("Roll up note"));
     rollButton->setToolTip(rolledUp
-        ? "Expand note (scroll down over the title)"
-        : "Roll up note (scroll up over the title)");
+        ? tr("Expand note (scroll down over the title)")
+        : tr("Roll up note (scroll up over the title)"));
 }
 
 void NoteWidget::closeEvent(QCloseEvent *event)
@@ -479,11 +479,11 @@ void NoteWidget::addNoteActions(QMenu& menu)
     emit groupMenuRequested(&menu);
     menu.addSeparator();
     auto *colorMenu =
-        menu.addMenu("Color");
+        menu.addMenu(tr("Color"));
 
     addAction(
         *colorMenu,
-        "Yellow",
+        tr("Yellow"),
         [this]()
         {
             model.setColor("#FFF59D");
@@ -491,7 +491,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
 
     addAction(
         *colorMenu,
-        "Green",
+        tr("Green"),
         [this]()
         {
             model.setColor("#A5D6A7");
@@ -499,7 +499,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
 
     addAction(
         *colorMenu,
-        "Blue",
+        tr("Blue"),
         [this]()
         {
             model.setColor("#90CAF9");
@@ -507,7 +507,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
 
     addAction(
         *colorMenu,
-        "Pink",
+        tr("Pink"),
         [this]()
         {
             model.setColor("#F8BBD0");
@@ -517,7 +517,7 @@ void NoteWidget::addNoteActions(QMenu& menu)
 
     addAction(
         menu,
-        "Delete note",
+        tr("Delete note"),
         [this]()
         {
             deleteNote();

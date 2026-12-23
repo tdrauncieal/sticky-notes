@@ -26,7 +26,7 @@ NoteView::NoteView(NoteModel& source, QWidget *parent)
 
     titleEdit = new QLineEdit(this);
 
-    titleEdit->setPlaceholderText("Title");
+    titleEdit->setPlaceholderText(tr("Title"));
     titleEdit->setFrame(false);
     titleEdit->setReadOnly(true);
 
@@ -103,11 +103,11 @@ void NoteView::updateColorTheme()
 
 void NoteView::deleteNote()
 {
-    if (QMessageBox::question(this, "Delete", "Delete this note?") != QMessageBox::Yes)
+    if (QMessageBox::question(this, tr("Delete"), tr("Delete this note?")) != QMessageBox::Yes)
         return;
 
     if (!model.remove()) {
-        QMessageBox::warning(this, "Delete", "Could not delete the note.");
+        QMessageBox::warning(this, tr("Delete"), tr("Could not delete the note."));
         return;
     }
     emit noteDeleted(id());

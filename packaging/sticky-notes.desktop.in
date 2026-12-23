@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Sticky Notes
+Comment=Keep notes on your desktop
+Icon=accessories-text-editor
+Categories=Utility;TextTools;
+Terminal=false

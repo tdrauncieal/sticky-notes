@@ -216,7 +216,7 @@ QList<NoteTarget> NoteGroupManager::targets(int excludeId) const
         const auto plain = Markdown::plainText(data.text);
         const auto preview = plain.simplified().left(50);
         if (title.isEmpty())
-            title = preview.isEmpty() ? QString("Note #%1").arg(data.id) : preview;
+            title = preview.isEmpty() ? tr("Note #%1").arg(data.id) : preview;
         QString display = title + " · #" + QString::number(data.id);
         if (!preview.isEmpty() && title != preview)
             display += " — " + preview;
@@ -272,7 +272,7 @@ static QString noteLabel(const NoteData& data)
     if (label.isEmpty())
         label = data.text.simplified().left(45);
     if (label.isEmpty())
-        label = "(Untitled)";
+        label = QCoreApplication::translate("NoteGroupManager", "(Untitled)");
     return QString("%1 · #%2").arg(label.replace("&", "&&")).arg(data.id);
 }
 
@@ -280,16 +280,16 @@ void NoteGroupManager::populateMenu(int id, QMenu* menu)
 {
     auto change = [this, id](int child, int parent) {
         if (!setParent(child, parent))
-            QMessageBox::warning(window(id), "Subnotes", "Could not change the link.");
+            QMessageBox::warning(window(id), tr("Subnotes"), tr("Could not change the link."));
     };
     if (int parent = window(id)->data().parentId) {
-        menu->addAction("Show parent note", this, [this, parent] { activate(parent); });
-        menu->addAction("Unlink from parent", this, [change, id] { change(id, 0); });
+        menu->addAction(tr("Show parent note"), this, [this, parent] { activate(parent); });
+        menu->addAction(tr("Unlink from parent"), this, [change, id] { change(id, 0); });
         return;
     }
 
-    menu->addAction("New subnote", this, [this, id] { emit createChild(id); });
-    auto* link = menu->addMenu("Link existing note");
+    menu->addAction(tr("New subnote"), this, [this, id] { emit createChild(id); });
+    auto* link = menu->addMenu(tr("Link existing note"));
     QMenu* manage = nullptr;
     QAction* front = nullptr;
     for (const auto& item : entries) {
@@ -297,22 +297,22 @@ void NoteGroupManager::populateMenu(int id, QMenu* menu)
         const int child = data.id;
         if (data.parentId == id) {
             if (!manage) {
-                front = menu->addAction("Bring subnotes to front", this, [this, id] {
+                front = menu->addAction(tr("Bring subnotes to front"), this, [this, id] {
                     raiseGroup(id, false);
                 });
                 front->setObjectName("raiseSubnotes");
                 front->setEnabled(false);
-                manage = menu->addMenu("Manage subnotes");
+                manage = menu->addMenu(tr("Manage subnotes"));
             }
             if (item.window->isVisible())
                 front->setEnabled(true);
             auto* sub = manage->addMenu(noteLabel(data));
-            sub->addAction("Show", this, [this, child] { activate(child); });
-            sub->addAction("Unlink", this, [change, child] { change(child, 0); });
+            sub->addAction(tr("Show"), this, [this, child] { activate(child); });
+            sub->addAction(tr("Unlink"), this, [change, child] { change(child, 0); });
         } else if (canLink(child, id)) {
             link->addAction(noteLabel(data), this, [change, child, id] { change(child, id); });
         }
     }
     if (link->isEmpty())
-        link->addAction("No notes available")->setEnabled(false);
+        link->addAction(tr("No notes available"))->setEnabled(false);
 }

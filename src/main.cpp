@@ -1,3 +1,6 @@
+#include <QLibraryInfo>
+#include <QLocale>
+#include <QTranslator>
 #include <QApplication>
 #include <QCommandLineParser>
 
@@ -7,6 +10,16 @@
 int main(int argc, char* argv[])
 {
     QApplication app(argc, argv);
+
+    const QLocale locale = QLocale::system();
+    QTranslator qtTranslator;
+    QTranslator appTranslator;
+    if (appTranslator.load(locale, "sticky-notes", "_",
+                           QCoreApplication::applicationDirPath() + "/translations")) {
+        if (qtTranslator.load(locale, "qtbase", "_", QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+            app.installTranslator(&qtTranslator);
+        app.installTranslator(&appTranslator);
+    }
 
     QCommandLineParser parser;
     parser.addHelpOption();

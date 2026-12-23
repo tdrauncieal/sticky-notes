@@ -57,7 +57,7 @@ MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
 
     searchEdit = new QLineEdit;
     searchEdit->setPlaceholderText(
-        "Search all notes...");
+        tr("Search all notes..."));
 
     auto *newButton =
         new QPushButton("+");
@@ -116,36 +116,36 @@ MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
     auto *trayMenu = new QMenu(this);
 
     auto *panelAction =
-        trayMenu->addAction("Show panel");
+        trayMenu->addAction(tr("Show panel"));
 
     trayMenu->addSeparator();
 
     auto *newAction =
-        trayMenu->addAction("New note");
+        trayMenu->addAction(tr("New note"));
 
     auto *searchAction =
-        trayMenu->addAction("Search...");
+        trayMenu->addAction(tr("Search..."));
 
     auto *showAction =
-        trayMenu->addAction("Show all");
+        trayMenu->addAction(tr("Show all"));
 
     auto *hideAction =
-        trayMenu->addAction("Hide all");
+        trayMenu->addAction(tr("Hide all"));
 
     trayMenu->addSeparator();
 
-    trayMenu->addAction("Roll up all", this, [this] {
+    trayMenu->addAction(tr("Roll up all"), this, [this] {
         for (const auto& entry : notes)
             entry.window->setRolledUp(true);
     });
-    trayMenu->addAction("Expand all", this, [this] {
+    trayMenu->addAction(tr("Expand all"), this, [this] {
         for (const auto& entry : notes)
             entry.window->setRolledUp(false);
     });
     trayMenu->addSeparator();
 
     auto *quitAction =
-        trayMenu->addAction("Quit");
+        trayMenu->addAction(tr("Quit"));
 
     connect(newAction,
             &QAction::triggered,
@@ -165,11 +165,12 @@ MainWindow::MainWindow(const std::vector<NoteData>& loadedNotes)
     connect(quitAction, &QAction::triggered, this, [this] {
         for (const auto& entry : notes) {
             if (!entry.model->save()) {
-                QMessageBox::warning(this, "Save", "Some changes could not be saved. Try quitting again.");
+                QMessageBox::warning(this, tr("Save"), tr("Some changes could not be saved. Try quitting again."));
                 return;
             }
         }
-        qApp->quit();
+        // quit() closes each window, persisting an unintended manual hide.
+        QCoreApplication::exit(0);
     });
 
     connect(searchAction,
@@ -305,7 +306,7 @@ void MainWindow::createAt(int parentId)
     data.height = size.height();
     data.id = Database::instance().createNote(data);
     if (!data.id) {
-        QMessageBox::warning(this, "Create", "Could not create the note.");
+        QMessageBox::warning(this, tr("Create"), tr("Could not create the note."));
         return;
     }
     if (minimizePanel)
@@ -334,8 +335,8 @@ NoteWidget* MainWindow::addNote(const NoteData& data)
     connect(preview, &NoteView::noteDeleted, this, &MainWindow::onNoteDeleted);
     connect(model, &NoteModel::favoriteChanged, this, &MainWindow::orderNotes);
     connect(model, &NoteModel::saveFailed, this, [this] {
-        auto* warning = new QMessageBox(QMessageBox::Warning, "Save",
-            "Could not save the note. Retrying in three seconds.",
+        auto* warning = new QMessageBox(QMessageBox::Warning, tr("Save"),
+            tr("Could not save the note. Retrying in three seconds."),
             QMessageBox::Ok, this);
         warning->setAttribute(Qt::WA_DeleteOnClose);
         warning->show();

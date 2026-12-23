@@ -29,6 +29,8 @@ struct TextLink {
 
 namespace LinkHandler {
 bool valid(QStringView address);
+QString localPath(QStringView address);
+QString localError(const QString& path);
 bool internal(QStringView address);
 QString markdown(QString label, const QString& address);
 TextLink parseAt(QStringView line, int pos);
