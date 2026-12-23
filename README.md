@@ -8,6 +8,13 @@ Notes are stored locally. The default interface language is English.
 - Search notes, mark favorites, format text with Markdown and check off tasks.
 - Link to other notes, websites, local files and folders.
 
+## Demo
+
+[![Sticky Notes showing a project checklist, linked subnotes and the search panel](docs/demo/cover.png)](docs/demo/sticky-notes.mp4)
+
+[Watch the 57-second demo](docs/demo/sticky-notes.mp4) (MP4, 1.1 MB) to see
+how to group notes, format text, check off tasks and follow links.
+
 ## Install for the current user
 
 Requirements include Bash, GNU core utilities, CMake 3.20 or later, a C++20
