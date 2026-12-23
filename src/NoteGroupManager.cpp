@@ -1,10 +1,10 @@
 #include "NoteGroupManager.h"
 #include "NoteWidget.h"
+#include "Markdown.h"
 
 #include <QApplication>
 #include <QAbstractButton>
 #include <QEvent>
-#include <QScopedValueRollback>
 #include <QMenu>
 #include <QSet>
 #include <QMessageBox>
@@ -13,6 +13,8 @@ NoteGroupManager::NoteGroupManager(QObject* parent)
     : QObject(parent)
 {
     qApp->installEventFilter(this);
+    pendingTargets.setSingleShot(true);
+    connect(&pendingTargets, &QTimer::timeout, this, &NoteGroupManager::targetsChanged);
     pendingRestore.setSingleShot(true);
     connect(&pendingRestore, &QTimer::timeout, this, &NoteGroupManager::restoreStack);
 }
@@ -21,6 +23,9 @@ void NoteGroupManager::add(NoteModel* model, NoteWidget* window)
 {
     const int id = window->id();
     entries.insert(id, {model, window});
+    linkIds.insert(address(id), id);
+    pendingTargets.start(0);
+    connect(model, &NoteModel::titleChanged, this, [this] { pendingTargets.start(0); });
     stackingOrder.append(id);
     window->setAttribute(Qt::WA_ShowWithoutActivating);
     connect(model, &NoteModel::rollChanged, this, &NoteGroupManager::sync);
@@ -28,6 +33,7 @@ void NoteGroupManager::add(NoteModel* model, NoteWidget* window)
         model->setVisibility(false, model->data().childrenVisible);
         sync();
     });
+    connect(window, &NoteWidget::groupRaiseRequested, this, [this, id] { raiseGroup(id, false); });
     connect(window, &NoteWidget::toggleGroupRequested, this, [this, id] { toggle(id); });
     connect(window, &NoteWidget::groupMenuRequested, this, [this, id](QMenu* menu) {
         populateMenu(id, menu);
@@ -37,7 +43,9 @@ void NoteGroupManager::add(NoteModel* model, NoteWidget* window)
 void NoteGroupManager::remove(int id)
 {
     stackingOrder.removeOne(id);
+    linkIds.remove(address(id));
     entries.remove(id);
+    emit targetsChanged();
     // SQLite has already detached the children via ON DELETE SET NULL.
     for (const auto& item : entries)
         if (item.model->data().parentId == id)
@@ -64,43 +72,63 @@ bool NoteGroupManager::setParent(int child, int parent)
         return false;
     entries[child].model->note.parentId = parent;
     sync();
+    if (parent)
+        raiseGroup(parent, false);
     emit hierarchyChanged();
     return true;
 }
 
 bool NoteGroupManager::eventFilter(QObject* watched, QEvent* event)
 {
-    // WindowActivate is also posted when Qt maps hidden windows. Only
-    // explicit raises and clicks (including clicks in the editor) imply intent.
-    if (restoring || (event->type() != QEvent::MouseButtonPress &&
-                      event->type() != QEvent::ZOrderChange))
+    // Only user input and explicit activation should change the saved order.
+    // Showing or raising windows also generates activation and Z-order events.
+    if (event->type() != QEvent::MouseButtonPress)
         return false;
 
     auto* widget = qobject_cast<QWidget*>(watched);
     if (!widget)
         return false;
-    const bool click = event->type() == QEvent::MouseButtonPress;
-    auto* note = qobject_cast<NoteWidget*>(click ? widget->window() : widget);
+    auto* note = qobject_cast<NoteWidget*>(widget->window());
     if (!note || !note->isVisible() || window(note->id()) != note)
         return false;
 
-    // Toggling a group or rolling up its parent must not reorder the notes.
-    if (click && qobject_cast<QAbstractButton*>(widget))
-        return false;
-
-    // Only the selected window moves. Parent and child windows are peers.
-    stackingOrder.removeOne(note->id());
-    stackingOrder.append(note->id());
-    if (click) {
-        QScopedValueRollback guard(restoring, true);
-        note->raise();
-    }
+    // Buttons emit their own actions, including keyboard activation.
+    if (!qobject_cast<QAbstractButton*>(widget))
+        raiseGroup(note->id(), true);
     return false;
+}
+
+void NoteGroupManager::raiseGroup(int id, bool selectNote)
+{
+    const auto rootOf = [this](int noteId) {
+        const int parent = window(noteId)->data().parentId;
+        return parent ? parent : noteId;
+    };
+    const int root = rootOf(id);
+    QList<int> group;
+    stackingOrder.removeIf([&](int other) {
+        if (rootOf(other) != root)
+            return false;
+        if (other != root && (!selectNote || other != id))
+            group.append(other);
+        return true;
+    });
+    // Reveal all siblings above their parent, in their previous relative
+    // order. Only explicitly selecting the parent puts it above the group.
+    if (!selectNote || id != root)
+        group.prepend(root);
+    if (selectNote)
+        group.append(id);
+    stackingOrder.append(group);
+
+    // Keep hidden siblings in the same layer for the next expand/show.
+    for (int member : group)
+        if (window(member)->isVisible())
+            window(member)->raise();
 }
 
 void NoteGroupManager::restoreStack()
 {
-    QScopedValueRollback guard(restoring, true);
     for (int id : stackingOrder)
         if (window(id)->isVisible())
             window(id)->raise();
@@ -108,7 +136,6 @@ void NoteGroupManager::restoreStack()
 
 void NoteGroupManager::sync()
 {
-    QScopedValueRollback guard(restoring, true);
     bool shown = false;
     QMap<int, int> counts;
     QSet<int> withVisibleChildren;
@@ -160,6 +187,7 @@ void NoteGroupManager::toggle(int id)
     if (show)
         window(id)->setRolledUp(false);
     sync();
+    raiseGroup(id, false);
 }
 
 void NoteGroupManager::activate(int id)
@@ -173,8 +201,58 @@ void NoteGroupManager::activate(int id)
     }
     target->setVisibility(true, target->data().childrenVisible);
     sync();
-    window(id)->raise();
+    raiseGroup(id, true);
     window(id)->activateWindow();
+}
+
+QList<NoteTarget> NoteGroupManager::targets(int excludeId) const
+{
+    QList<NoteTarget> result;
+    for (const auto& item : entries) {
+        const auto& data = item.model->data();
+        if (data.id == excludeId)
+            continue;
+        QString title = data.title.trimmed();
+        const auto plain = Markdown::plainText(data.text);
+        const auto preview = plain.simplified().left(50);
+        if (title.isEmpty())
+            title = preview.isEmpty() ? QString("Note #%1").arg(data.id) : preview;
+        QString display = title + " · #" + QString::number(data.id);
+        if (!preview.isEmpty() && title != preview)
+            display += " — " + preview;
+        result.append({"note://" + data.uuid, title, display, display + "\n" + plain});
+    }
+    return result;
+}
+
+QString NoteGroupManager::address(int id) const
+{
+    return entries.contains(id) ? "note://" + entries.value(id).model->data().uuid : QString();
+}
+
+int NoteGroupManager::resolve(const QString& address) const
+{
+    if (!address.startsWith("note-title:"))
+        return linkIds.value(address);
+    const auto title = address.mid(11);
+    int found = 0;
+    for (const auto& item : entries) {
+        const auto& data = item.model->data();
+        if (data.title.trimmed().compare(title, Qt::CaseInsensitive) == 0) {
+            if (found)
+                return 0; // Never guess between identical titles.
+            found = data.id;
+        }
+    }
+    return found;
+}
+
+void NoteGroupManager::follow(int id)
+{
+    if (auto* note = window(id)) {
+        note->setRolledUp(false);
+        activate(id);
+    }
 }
 
 void NoteGroupManager::setAllVisible(bool visible)
@@ -213,12 +291,21 @@ void NoteGroupManager::populateMenu(int id, QMenu* menu)
     menu->addAction("New subnote", this, [this, id] { emit createChild(id); });
     auto* link = menu->addMenu("Link existing note");
     QMenu* manage = nullptr;
+    QAction* front = nullptr;
     for (const auto& item : entries) {
         const auto& data = item.model->data();
         const int child = data.id;
         if (data.parentId == id) {
-            if (!manage)
+            if (!manage) {
+                front = menu->addAction("Bring subnotes to front", this, [this, id] {
+                    raiseGroup(id, false);
+                });
+                front->setObjectName("raiseSubnotes");
+                front->setEnabled(false);
                 manage = menu->addMenu("Manage subnotes");
+            }
+            if (item.window->isVisible())
+                front->setEnabled(true);
             auto* sub = manage->addMenu(noteLabel(data));
             sub->addAction("Show", this, [this, child] { activate(child); });
             sub->addAction("Unlink", this, [change, child] { change(child, 0); });

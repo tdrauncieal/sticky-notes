@@ -78,7 +78,29 @@ bool Database::open(const QString& directory)
         return columns.contains(name) ||
             q.exec("ALTER TABLE notes ADD COLUMN " + name + " " + definition);
     };
-    if (!addColumn("parent_id", "INTEGER REFERENCES notes(id) ON DELETE SET NULL") ||
+    const auto migrateIds = [&] {
+        QSqlQuery rows(db);
+        if (!rows.exec("SELECT id FROM notes WHERE uuid IS NULL OR uuid=''"))
+            return false;
+        QList<int> ids;
+        while (rows.next())
+            ids.append(rows.value(0).toInt());
+        if (rows.lastError().isValid())
+            return false;
+        rows.finish();
+        if (!q.prepare("UPDATE notes SET uuid=? WHERE id=?"))
+            return false;
+        for (int id : ids) {
+            q.bindValue(0, QUuid::createUuid().toString(QUuid::WithoutBraces));
+            q.bindValue(1, id);
+            if (!q.exec())
+                return false;
+        }
+        return true;
+    };
+    if (!addColumn("uuid", "TEXT") || !migrateIds() ||
+        !q.exec("CREATE UNIQUE INDEX IF NOT EXISTS notes_uuid ON notes(uuid)") ||
+        !addColumn("parent_id", "INTEGER REFERENCES notes(id) ON DELETE SET NULL") ||
         !addColumn("visible", "INTEGER NOT NULL DEFAULT 1") ||
         !addColumn("children_visible", "INTEGER NOT NULL DEFAULT 1") ||
         !q.exec("CREATE INDEX IF NOT EXISTS notes_parent ON notes(parent_id)") ||
@@ -97,7 +119,7 @@ bool Database::loadNotes(std::vector<NoteData>& result)
     std::vector<NoteData> notes;
 
     QSqlQuery q(db);
-    if (!q.exec("SELECT id,title,text,favorite,rolled_up,x,y,w,h,color,parent_id,visible,children_visible FROM notes ORDER BY id")) {
+    if (!q.exec("SELECT id,title,text,favorite,rolled_up,x,y,w,h,color,parent_id,visible,children_visible,uuid FROM notes ORDER BY id")) {
         qCritical() << q.lastError();
         return false;
     }
@@ -106,6 +128,7 @@ bool Database::loadNotes(std::vector<NoteData>& result)
     {
         NoteData n;
 
+        n.uuid = q.value("uuid").toString();
         n.id=q.value("id").toInt();
         n.title=q.value("title").toString();
         n.text=q.value("text").toString();
@@ -145,8 +168,8 @@ int Database::createNote(const NoteData& data)
     QSqlQuery q;
 
     q.prepare(
-        "INSERT INTO notes(text,x,y,w,h,color,parent_id) "
-        "SELECT '',?,?,?,?,?,NULLIF(?,0) WHERE ?=0 OR EXISTS "
+        "INSERT INTO notes(text,x,y,w,h,color,uuid,parent_id) "
+        "SELECT '',?,?,?,?,?,?,NULLIF(?,0) WHERE ?=0 OR EXISTS "
         "(SELECT 1 FROM notes WHERE id=? AND parent_id IS NULL)"
     );
 
@@ -155,6 +178,7 @@ int Database::createNote(const NoteData& data)
     q.addBindValue(data.width);
     q.addBindValue(data.height);
     q.addBindValue(data.color);
+    q.addBindValue(data.uuid);
     q.addBindValue(data.parentId);
     q.addBindValue(data.parentId);
     q.addBindValue(data.parentId);

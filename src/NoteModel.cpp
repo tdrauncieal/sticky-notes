@@ -12,11 +12,14 @@ void NoteModel::edit(const QString& title, const QString& text)
     if (note.title == title && note.text == text)
         return;
 
+    const bool renamed = note.title != title;
     note.title = title;
     note.text = text;
     dirty = true;
     if (!timer.isActive() && !removed)
         timer.start();
+    if (renamed)
+        emit titleChanged();
     emit contentChanged();
 }
 

@@ -6,6 +6,7 @@
 #include <QSize>
 
 class MarkdownEditor;
+class NoteGroupManager;
 class QPushButton;
 class QTextEdit;
 class QWidget;
@@ -16,7 +17,7 @@ class NoteWidget : public NoteView
     Q_OBJECT
 
 public:
-    explicit NoteWidget(NoteModel& model);
+    explicit NoteWidget(NoteModel& model, NoteGroupManager* groups = nullptr);
     void toggleTask(int blockNumber);
     void setRolledUp(bool rolledUp);
     void setGroupButton(int count, bool expanded);
@@ -25,6 +26,7 @@ public:
 signals:
     void groupMenuRequested(QMenu* menu);
     void toggleGroupRequested();
+    void groupRaiseRequested();
     void hideRequested();
     void expandedSizeChanged(QSize size);
 

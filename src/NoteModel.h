@@ -20,6 +20,7 @@ public:
 
 signals:
     void contentChanged();
+    void titleChanged();
     void colorSelected(const QString& color);
     void colorChanged();
     void favoriteChanged();

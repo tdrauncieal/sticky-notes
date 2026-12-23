@@ -1,4 +1,5 @@
 #include "Markdown.h"
+#include "NoteGroupManager.h"
 
 #include <algorithm>
 #include <QFontDatabase>
@@ -112,6 +113,34 @@ void parseLine(const QString& text, int start, int end, Parsed& result)
             continue;
         }
 
+        if (ch == '[' || ch == 'h' || ch == 'H') {
+            auto link = LinkHandler::parseAt(QStringView(text).left(end), i);
+            if (link) {
+                if (link.shorthand) {
+                    styles[i] = styles[i + 1] = Marker;
+                    styles[link.end - 1] = styles[link.end - 2] = Marker;
+                } else if (!link.automatic) {
+                    styles[i] |= Marker;
+                    const int close = link.end - link.target.size() - 3;
+                    for (int k = i + 1; k < close; ++k) {
+                        if (text[k] == '\\' && k + 1 < close && QStringLiteral("[]\\").contains(text[k + 1]))
+                            styles[k++] |= Marker;
+                    }
+                    std::fill(styles.begin() + close, styles.begin() + link.end, Marker);
+                }
+                i = link.end;
+                result.links.append(link);
+                continue;
+            }
+        }
+        if (ch == '\\' && i + 1 < end) {
+            if (auto literal = LinkHandler::parseAt(QStringView(text).mid(i + 1, end - i - 1), 0)) {
+                styles[i] |= Marker;
+                i += 1 + literal.end;
+                continue;
+            }
+        }
+
         int style = 0;
         int length = 2;
         const bool pair = i + 1 < end && text[i + 1] == ch;
@@ -214,7 +243,17 @@ QTextCharFormat format(int style)
     return f;
 }
 
-void render(QTextDocument* document, const Parsed& parsed)
+QTextCharFormat linkFormat(const QString& address)
+{
+    QTextCharFormat format;
+    format.setAnchor(true);
+    format.setAnchorHref(address);
+    format.setFontUnderline(true);
+    format.setForeground(QColor(LinkHandler::internal(address) ? "#552485" : "#003F82"));
+    return format;
+}
+
+void render(QTextDocument* document, const Parsed& parsed, const NoteGroupManager* groups)
 {
     document->setPlainText(parsed.text);
     QTextCursor cursor(document);
@@ -233,6 +272,20 @@ void render(QTextDocument* document, const Parsed& parsed)
             cursor.setCharFormat(visual);
         }
         i = end;
+    }
+    const auto begin = parsed.sourceOffsets.cbegin();
+    const auto end = parsed.sourceOffsets.cend();
+    for (const auto& link : parsed.links) {
+        const auto first = std::lower_bound(begin, end, link.start);
+        const auto last = std::lower_bound(first, end, link.end);
+        cursor.setPosition(first - begin);
+        cursor.setPosition(last - begin, QTextCursor::KeepAnchor);
+        auto visual = linkFormat(link.target);
+        if (groups && LinkHandler::internal(link.target) && !groups->resolve(link.target)) {
+            visual.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+            visual.setForeground(QColor("#942321"));
+        }
+        cursor.mergeCharFormat(visual);
     }
     cursor.endEditBlock();
 }

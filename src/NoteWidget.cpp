@@ -17,7 +17,7 @@
 #include <QPainter>
 #include <QRegion>
 
-NoteWidget::NoteWidget(NoteModel& source)
+NoteWidget::NoteWidget(NoteModel& source, NoteGroupManager* groups)
     : NoteView(source)
 {
     setWindowFlags(
@@ -59,6 +59,7 @@ NoteWidget::NoteWidget(NoteModel& source)
     rollButton->setFixedSize(20, 20);
     handleLayout->addWidget(rollButton);
     connect(rollButton, &QPushButton::clicked, this, [this] {
+        emit groupRaiseRequested();
         setRolledUp(!data().rolledUp);
     });
 
@@ -72,7 +73,7 @@ NoteWidget::NoteWidget(NoteModel& source)
     editor->installEventFilter(this);
 
     editor->setPlainText(data().text);
-    markdown = new MarkdownEditor(editor);
+    markdown = new MarkdownEditor(editor, groups, id());
     connect(markdown, &MarkdownEditor::taskToggled, this, &NoteWidget::save);
     editor->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(
@@ -85,7 +86,7 @@ NoteWidget::NoteWidget(NoteModel& source)
                 editor->createStandardContextMenu();
 
             menu->addSeparator();
-            markdown->addActions(menu);
+            markdown->addActions(menu, pos);
             menu->addSeparator();
             auto *noteMenu = menu->addMenu("Note actions");
 
@@ -215,6 +216,7 @@ bool NoteWidget::eventFilter(
             auto *wheel = static_cast<QWheelEvent*>(event);
             const int delta = wheel->angleDelta().y();
             if (delta != 0) {
+                emit groupRaiseRequested();
                 setRolledUp(delta > 0);
                 wheel->accept();
                 return true;

@@ -318,12 +318,12 @@ void MainWindow::createAt(int parentId)
 NoteWidget* MainWindow::addNote(const NoteData& data)
 {
     auto* model = new NoteModel(data, this);
-    auto* window = new NoteWidget(*model);
+    auto* window = new NoteWidget(*model, groups);
     window->installEventFilter(this);
     connect(model, &NoteModel::colorSelected, this, [this](const QString& color) {
         newNoteColor = color;
     });
-    auto* preview = new EmbeddedNoteWidget(*model);
+    auto* preview = new EmbeddedNoteWidget(*model, nullptr, groups);
     notes.push_back({model, window, preview});
     notesLayout->insertWidget(notesLayout->count() - 1, preview);
 

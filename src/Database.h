@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QUuid>
 #include <QSqlDatabase>
 #include <vector>
 
@@ -20,6 +21,8 @@ struct NoteData
     int parentId = 0;
     bool visible = true;
     bool childrenVisible = true;
+
+    QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
     bool matches(const QString &pattern) const;
 };

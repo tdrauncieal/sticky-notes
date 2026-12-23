@@ -3,6 +3,10 @@
 #include "Markdown.h"
 #include "MarkdownEditor.h"
 #include <QClipboard>
+#include <QComboBox>
+#include <QCompleter>
+#include <QDesktopServices>
+#include <QDialogButtonBox>
 #include <QScrollBar>
 #include "NoteGroupManager.h"
 #include "NoteWidget.h"
@@ -24,6 +28,8 @@
 class NotesTest : public QObject
 {
     Q_OBJECT
+    QList<QUrl> opened;
+    Q_INVOKABLE void captureLink(const QUrl& address) { opened.append(address); }
     QTemporaryDir directory;
     Database& db = Database::instance();
 
@@ -38,6 +44,305 @@ private slots:
     void cleanup()
     {
         QVERIFY(QSqlQuery().exec("DELETE FROM notes"));
+    }
+
+    void internalLinkPicker()
+    {
+        int origin = db.createNote();
+        int parent = db.createNote();
+        int child = db.createNote(NoteData{.parentId = parent});
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        rows[0].text = "Open tasks";
+        rows[1].title = rows[2].title = "Project";
+        rows[2].text = "Review invoices";
+        const auto target = "note://" + rows[2].uuid;
+        MainWindow panel(rows);
+        auto* groups = panel.findChild<NoteGroupManager*>();
+        QCOMPARE(groups->resolve("note-title:Project"), 0);
+        auto* note = groups->window(origin);
+        auto* edit = note->findChild<QTextEdit*>();
+        groups->activate(origin);
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        edit->selectAll();
+        QTimer::singleShot(0, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+            auto* type = dialog->findChild<QComboBox*>("linkType");
+            QVERIFY(type);
+            type->setCurrentIndex(1);
+            auto* list = dialog->findChild<QListWidget*>("noteTargets");
+            QCOMPARE(list->count(), 2);
+            dialog->findChild<QLineEdit*>("noteFilter")->setText("invoices");
+            QCOMPARE(list->currentRow(), 1);
+            auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            QVERIFY(ok->isEnabled());
+            ok->click();
+        });
+        QTest::keyClick(edit, Qt::Key_K, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), "[Open tasks](" + target + ")");
+        QVERIFY(note->save());
+        edit->undo();
+        QCOMPARE(edit->toPlainText(), "Open tasks");
+        edit->redo();
+        groups->window(child)->setRolledUp(true);
+        groups->window(parent)->setRolledUp(true);
+        groups->window(parent)->close();
+        QVERIFY(groups->window(child)->isHidden());
+        groups->activate(origin);
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        auto cursor = edit->document()->find("Open");
+        QTest::mouseClick(edit->viewport(), Qt::LeftButton, Qt::ControlModifier, edit->cursorRect(cursor).center());
+        QTRY_VERIFY(groups->window(child)->isVisible());
+        QVERIFY(!groups->window(child)->data().rolledUp);
+        QVERIFY(!groups->window(parent)->data().rolledUp);
+        QCOMPARE(groups->window(child)->data().parentId, parent);
+        QCOMPARE(note->data().parentId, 0);
+        QVERIFY(groups->setParent(child, 0));
+        groups->window(child)->findChild<QLineEdit*>()->setText("Renamed");
+        QVERIFY(groups->window(child)->save());
+        QCOMPARE(groups->resolve(target), child);
+        QVERIFY(db.loadNotes(rows));
+        QCOMPARE(rows[2].title, "Renamed");
+        QCOMPARE(rows[0].text, "[Open tasks](" + target + ")");
+        QCOMPARE(rows[2].parentId, 0);
+        MainWindow restarted(rows);
+        auto* restoredGroups = restarted.findChild<NoteGroupManager*>();
+        QCOMPARE(restoredGroups->resolve(target), child);
+        auto* destination = restoredGroups->window(child);
+        destination->close();
+        restarted.show();
+        QCoreApplication::processEvents();
+        auto* preview = restarted.findChildren<EmbeddedNoteWidget*>().first();
+        QCOMPARE(preview->id(), origin);
+        auto* text = preview->findChild<QTextEdit*>();
+        auto hit = text->document()->find("Open");
+        QTest::mouseClick(preview, Qt::LeftButton, Qt::NoModifier,
+                          text->viewport()->mapTo(preview, text->cursorRect(hit).center()));
+        QTRY_VERIFY(destination->isVisible());
+    }
+
+    void internalCompletion()
+    {
+        const int origin = db.createNote();
+        const int destination = db.createNote();
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        rows[1].title = "Pending";
+        MainWindow panel(rows);
+        auto* groups = panel.findChild<NoteGroupManager*>();
+        const auto address = groups->address(destination);
+        auto* edit = groups->window(origin)->findChild<QTextEdit*>();
+        groups->activate(origin);
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        QTest::keyClicks(edit, "See [[pend");
+        auto* completer = edit->findChild<QCompleter*>();
+        QVERIFY(completer);
+        QTRY_VERIFY(completer->popup()->isVisible());
+        QCOMPARE(completer->completionCount(), 1);
+        QTest::keyClick(edit, Qt::Key_Return);
+        QCOMPARE(edit->toPlainText(), "See [Pending](" + address + ")");
+        edit->clear();
+        QTest::keyClicks(edit, "[[Pending]]");
+        QTRY_COMPARE(edit->toPlainText(), "[Pending](" + address + ")");
+        QCOMPARE(Markdown::plainText(edit->toPlainText()), "Pending");
+        QCOMPARE(Markdown::plainText("See [[Pending]]"), "See Pending");
+        QVERIFY(Markdown::parse("`[[Pending]]`").links.isEmpty());
+        QVERIFY(db.deleteNote(destination));
+        QVERIFY(QMetaObject::invokeMethod(&panel, "onNoteDeleted", Q_ARG(int, destination)));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(groups->resolve(address), 0);
+        QVERIFY(QMetaObject::invokeMethod(&panel, "createNote"));
+        QVERIFY(groups->window(destination));
+        groups->window(destination)->findChild<QLineEdit*>()->setText("Pending");
+        QCOMPARE(groups->resolve(address), 0);
+        QVERIFY(groups->address(destination) != address);
+        auto* reading = edit->findChild<QTextEdit*>("markdownReading");
+        QTRY_VERIFY(reading->isVisible());
+        QCOMPARE(reading->document()->find("Pending").charFormat().underlineStyle(),
+                 QTextCharFormat::WaveUnderline);
+        groups->activate(origin);
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        edit->moveCursor(QTextCursor::Start);
+        QTimer::singleShot(0, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+            QCOMPARE(dialog->findChild<QComboBox*>("linkType")->currentIndex(), 1);
+            auto* list = dialog->findChild<QListWidget*>("noteTargets");
+            auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            QVERIFY(!ok->isEnabled());
+            list->setCurrentRow(0);
+            QVERIFY(ok->isEnabled());
+            ok->click();
+        });
+        QTest::keyClick(edit, Qt::Key_K, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), "[Pending](" + groups->address(destination) + ")");
+    }
+
+    void webLinks()
+    {
+        const auto parsed = Markdown::parse(
+            "See **[Guide](https://example.org/a_(b)?v=1&c=2#end)**.\n"
+            "- [x] (http://example.org/test), `https://example.org`");
+        QCOMPARE(parsed.links.size(), 2);
+        QCOMPARE(parsed.links.first().target, "https://example.org/a_(b)?v=1&c=2#end");
+        QCOMPARE(parsed.links.last().target, "http://example.org/test");
+        QCOMPARE(parsed.text, "See Guide.\n☑ (http://example.org/test), https://example.org");
+        QTextDocument doc;
+        Markdown::render(&doc, parsed);
+        const auto label = doc.find("Guide").charFormat();
+        QCOMPARE(label.anchorHref(), parsed.links.first().target);
+        QCOMPARE(label.fontWeight(), int(QFont::Bold));
+        QVERIFY(doc.find("http://example.org/test").charFormat().fontStrikeOut());
+        QVERIFY(!doc.find("end").hasSelection());
+        const auto decorated = Markdown::parse("==https://example.org/guide==, https://example.org/?q=a==");
+        QCOMPARE(decorated.links.size(), 2);
+        QCOMPARE(decorated.links.first().target, "https://example.org/guide");
+        QCOMPARE(decorated.links.last().target, "https://example.org/?q=a==");
+        QCOMPARE(decorated.text, "https://example.org/guide, https://example.org/?q=a==");
+        QVERIFY(!LinkHandler::valid(u"file:///tmp/test"));
+        QVERIFY(!LinkHandler::valid(u"https://user:pass@example.org"));
+        QVERIFY(!LinkHandler::valid(u"https://"));
+        QVERIFY(!LinkHandler::valid(u"javascript:alert(1)"));
+        QVERIFY(Markdown::parse("[local](file:///tmp/a)").links.isEmpty());
+        QCOMPARE(Markdown::plainText("[A\\[1\\]](https://example.org)"), "A[1]");
+        NoteData data;
+        data.text = "See [Guide](https://example.org/doc)";
+        QVERIFY(data.matches("see guide"));
+        QVERIFY(data.matches("example.org/doc"));
+        SearchDialog search;
+        search.setNotes({data});
+        search.findChild<QLineEdit*>()->setText("example.org");
+        auto* list = search.findChild<QListWidget*>();
+        QCOMPARE(list->count(), 1);
+        QCOMPARE(list->itemWidget(list->item(0))->findChildren<QLabel*>().last()->text(), "See Guide");
+    }
+
+    void webLinkClicks()
+    {
+        QDesktopServices::setUrlHandler("https", this, "captureLink");
+        const auto cleanupHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("https"); });
+        opened.clear();
+        const QString url = "https://example.org/guide";
+        NoteData data;
+        data.id = db.createNote();
+        data.text = "One\nSee [Manual](" + url + ")";
+        NoteModel model(data, this);
+        NoteWidget window(model);
+        EmbeddedNoteWidget preview(model);
+        preview.show();
+        window.show();
+        window.activateWindow();
+        auto* edit = window.findChild<QTextEdit*>();
+        auto* reading = edit->findChild<QTextEdit*>("markdownReading");
+        auto center = [](QTextEdit* view) {
+            auto cursor = view->document()->find("Manual");
+            const auto right = view->cursorRect(cursor);
+            cursor.setPosition(cursor.selectionStart());
+            return right.united(view->cursorRect(cursor)).center();
+        };
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        QTest::mouseClick(edit->viewport(), Qt::LeftButton, Qt::NoModifier, center(edit));
+        QVERIFY(opened.isEmpty());
+        QTest::mouseClick(edit->viewport(), Qt::LeftButton, Qt::ControlModifier, center(edit));
+        QCOMPARE(opened.size(), 1);
+        window.findChild<QLineEdit*>()->setFocus();
+        QTRY_VERIFY(reading->isVisible());
+        QTest::mouseClick(reading->viewport(), Qt::LeftButton, Qt::NoModifier, center(reading));
+        QCOMPARE(opened.size(), 2);
+        auto* panelText = preview.findChild<QTextEdit*>();
+        const auto point = panelText->viewport()->mapTo(&preview, center(panelText));
+        QTest::mouseClick(&preview, Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(opened.size(), 3);
+        for (const auto& address : opened)
+            QCOMPARE(address.toString(), url);
+        QCOMPARE(model.data().text, data.text);
+    }
+
+    void webLinkEditing()
+    {
+        NoteData data;
+        data.id = db.createNote();
+        NoteModel model(data, this);
+        NoteWidget window(model);
+        window.show();
+        window.activateWindow();
+        auto* edit = window.findChild<QTextEdit*>();
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        edit->setPlainText("My manual");
+        edit->selectAll();
+        QApplication::clipboard()->setText("https://example.org/one");
+        QTimer::singleShot(0, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto* url = dialog->findChild<QLineEdit*>("linkTarget");
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            QCOMPARE(dialog->findChild<QLineEdit*>("linkLabel")->text(), "My manual");
+            QCOMPARE(url->text(), "https://example.org/one");
+            url->setText("file:///tmp/abc");
+            QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+            url->setText("https://example.org/two");
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        QTest::keyClick(edit, Qt::Key_K, Qt::ControlModifier);
+        const QString inserted = "[My manual](https://example.org/two)";
+        QCOMPARE(edit->toPlainText(), inserted);
+        QTimer::singleShot(0, [] {
+            auto* dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog);
+            QTest::keyClick(dialog, Qt::Key_Escape);
+        });
+        QTest::keyClick(edit, Qt::Key_K, Qt::ControlModifier);
+        QCOMPARE(edit->toPlainText(), inserted);
+        QMenu menu;
+        edit->findChild<MarkdownEditor*>()->addActions(&menu);
+        auto action = [&menu](const QString& title) -> QAction* {
+            for (auto* a : menu.actions())
+                if (a->text() == title)
+                    return a;
+            return nullptr;
+        };
+        QVERIFY(action("Edit link…"));
+        QTimer::singleShot(0, [] {
+            auto* dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog);
+            auto* url = dialog->findChild<QLineEdit*>("linkTarget");
+            QCOMPARE(url->text(), "https://example.org/two");
+            url->setText("http://example.org/three");
+            dialog->findChild<QLineEdit*>("linkLabel")->setText("Guide [3]");
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        action("Edit link…")->trigger();
+        QCOMPARE(Markdown::plainText(edit->toPlainText()), "Guide [3]");
+        QCOMPARE(Markdown::parse(edit->toPlainText()).links.first().target, "http://example.org/three");
+        edit->undo();
+        QCOMPARE(edit->toPlainText(), inserted);
+        QVERIFY(action("Copy address"));
+        action("Copy address")->trigger();
+        QCOMPARE(QApplication::clipboard()->text(), "https://example.org/two");
+        QVERIFY(action("Remove link"));
+        action("Remove link")->trigger();
+        QCOMPARE(edit->toPlainText(), "My manual");
+        edit->undo();
+        QCOMPARE(edit->toPlainText(), inserted);
+        QVERIFY(model.save());
+        std::vector<NoteData> rows;
+        QVERIFY(db.loadNotes(rows));
+        QCOMPARE(rows.front().text, inserted);
+        edit->setPlainText("https://example.org");
+        QMenu automatic;
+        edit->findChild<MarkdownEditor*>()->addActions(&automatic);
+        automatic.actions().last()->trigger();
+        QVERIFY(Markdown::parse(edit->toPlainText()).links.isEmpty());
+        QCOMPARE(Markdown::plainText(edit->toPlainText()), "https://example.org");
     }
 
     void continueLists_data()
@@ -747,7 +1052,7 @@ private slots:
         stack.order.clear();
         toggle->click();
         QCoreApplication::processEvents();
-        QCOMPARE(stack.order, QList<int>({root, newer, separate, older}));
+        QCOMPARE(stack.order, QList<int>({separate, root, newer, older}));
 
         auto* title = groups->window(newer)->findChild<QLineEdit*>();
         QTest::mouseClick(title, Qt::LeftButton);
@@ -756,20 +1061,54 @@ private slots:
         stack.order.clear();
         parent->setRolledUp(false);
         QCoreApplication::processEvents();
-        QCOMPARE(stack.order, QList<int>({root, separate, older, newer}));
+        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
 
         // Selecting a parent must not raise its children over it.
         QTest::mouseClick(parent->findChild<QLineEdit*>(), Qt::LeftButton);
         QCoreApplication::processEvents();
         QCOMPARE(stack.order, QList<int>({separate, older, newer, root}));
+        QMenu menu;
+        parent->groupMenuRequested(&menu);
+        auto* front = menu.findChild<QAction*>("raiseSubnotes");
+        QVERIFY(front && front->isEnabled());
+        front->trigger();
+        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
+
+        groups->activate(root);
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QVERIFY(groups->window(newer)->isHidden());
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
+
+        groups->activate(root);
         groups->activate(older);
         QCoreApplication::processEvents();
-        QCOMPARE(stack.order, QList<int>({separate, newer, root, older}));
+        QCOMPARE(stack.order, QList<int>({separate, root, newer, older}));
+        groups->activate(separate);
+        QCOMPARE(stack.order.last(), separate);
         QTest::mouseClick(toggle, Qt::LeftButton);
+        QVERIFY(groups->window(older)->isHidden());
+        groups->activate(separate);
         QTest::mouseClick(toggle, Qt::LeftButton);
         QCoreApplication::processEvents();
-        QCOMPARE(stack.order, QList<int>({separate, newer, root, older}));
-        groups->activate(newer);
+        QCOMPARE(stack.order, QList<int>({separate, root, newer, older}));
+
+        auto* roll = parent->findChild<QPushButton*>("rollButton");
+        QTest::mouseClick(roll, Qt::LeftButton);
+        groups->activate(separate);
+        QTest::mouseClick(roll, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QCOMPARE(stack.order, QList<int>({separate, root, newer, older}));
+        groups->activate(separate);
+        QWheelEvent wheel(QPointF(), title->mapToGlobal(QPoint()), {}, QPoint(0, 120),
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(title, &wheel);
+        QVERIFY(groups->window(newer)->data().rolledUp);
+        QCOMPARE(stack.order, QList<int>({separate, root, newer, older}));
+        groups->activate(separate);
+        QTest::mouseClick(title, Qt::LeftButton);
+        QCOMPARE(stack.order, QList<int>({separate, root, older, newer}));
         parent->close();
         stack.order.clear();
         groups->activate(root);

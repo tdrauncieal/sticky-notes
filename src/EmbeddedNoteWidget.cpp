@@ -1,17 +1,20 @@
 #include "EmbeddedNoteWidget.h"
 #include "Markdown.h"
+#include "NoteGroupManager.h"
 
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QPushButton>
 #include <QHBoxLayout>
 #include <QPainter>
+#include <QMenu>
+#include <QContextMenuEvent>
 #include <QMouseEvent>
 
 EmbeddedNoteWidget::EmbeddedNoteWidget(
     NoteModel& source,
-    QWidget *parent)
-    : NoteView(source, parent)
+    QWidget *parent, NoteGroupManager* manager)
+    : NoteView(source, parent), groups(manager)
 {
     groupButton = new QPushButton(handle);
     groupButton->setObjectName("panelGroupButton");
@@ -47,6 +50,11 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
         });
 
     connect(&model, &NoteModel::favoriteChanged, this, &EmbeddedNoteWidget::updateFavoriteIcon);
+    if (groups)
+        connect(groups, &NoteGroupManager::targetsChanged, this, [this] {
+            if (data().text.contains("[[") || data().text.contains("note://"))
+                updatePreview();
+        });
     connect(&model, &NoteModel::contentChanged, this, &EmbeddedNoteWidget::updatePreview);
     updatePreview();
     updateFavoriteIcon();
@@ -58,6 +66,7 @@ EmbeddedNoteWidget::EmbeddedNoteWidget(
 
     titleEdit->setReadOnly(true);
     titleEdit->setAttribute(Qt::WA_TransparentForMouseEvents);
+    setMouseTracking(true);
     editor->setReadOnly(true);
     editor->setAttribute(Qt::WA_TransparentForMouseEvents);
 
@@ -125,13 +134,40 @@ void EmbeddedNoteWidget::updatePreview()
         if (end < 0)
             break;
     }
-    Markdown::render(editor->document(), Markdown::parse(end < 0 ? text : text.left(end) + "\n..."));
+    Markdown::render(editor->document(), Markdown::parse(end < 0 ? text : text.left(end) + "\n..."), groups);
+}
+
+void EmbeddedNoteWidget::mouseMoveEvent(QMouseEvent* event)
+{
+    const auto point = editor->viewport()->mapFrom(this, event->pos());
+    const auto url = editor->anchorAt(point);
+    setToolTip(LinkHandler::tooltip(url, groups));
+    setCursor(!url.isEmpty() || Markdown::taskAt(editor, point, true) >= 0
+              ? Qt::PointingHandCursor : Qt::ArrowCursor);
+}
+
+void EmbeddedNoteWidget::contextMenuEvent(QContextMenuEvent* event)
+{
+    const auto url = editor->anchorAt(editor->viewport()->mapFrom(this, event->pos()));
+    if (url.isEmpty()) {
+        NoteView::contextMenuEvent(event);
+        return;
+    }
+    QMenu menu(this);
+    LinkHandler::addActions(&menu, this, url, groups);
+    menu.exec(event->globalPos());
 }
 
 void EmbeddedNoteWidget::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
         const auto point = editor->viewport()->mapFrom(this, event->pos());
+        const auto url = editor->anchorAt(point);
+        if (!url.isEmpty()) {
+            LinkHandler::open(this, url, groups);
+            event->accept();
+            return;
+        }
         const int task = Markdown::taskAt(editor, point, true);
         if (task >= 0) {
             emit taskClicked(task);

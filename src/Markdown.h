@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LinkHandler.h"
 #include <QString>
 #include <QTextCharFormat>
 #include <QVector>
@@ -21,6 +22,7 @@ struct Span {
 };
 
 struct Parsed {
+    QVector<TextLink> links;
     QVector<Span> spans;
     QString text;
     QVector<unsigned char> styles;
@@ -39,5 +41,6 @@ int taskAt(QTextEdit* edit, QPoint point, bool rendered);
 Parsed parse(const QString& source);
 QString plainText(const QString& source);
 QTextCharFormat format(int style);
-void render(QTextDocument* document, const Parsed& parsed);
+QTextCharFormat linkFormat(const QString& address);
+void render(QTextDocument* document, const Parsed& parsed, const NoteGroupManager* groups = nullptr);
 }
